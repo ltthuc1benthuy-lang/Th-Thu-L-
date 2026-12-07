@@ -1,0 +1,6 @@
+{
+  "name": "Toán Tư Duy Tiểu Học – Luyện Thi TIMO",
+  "description": "Nền tảng luyện thi Toán Tư Duy TIMO cho học sinh tiểu học Khối 1 đến Khối 5 với 4 cấp độ năng lực, bảng nháp trực quan và AI tạo đề từ tài liệu PDF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,267 @@
+import { useState, type FormEvent } from 'react';
+import { ArrowRight, BookOpen, GraduationCap, ShieldCheck } from 'lucide-react';
+import { GRADES, formatGradeFullLabel } from '../constants.ts';
+import type { Grade } from '../types.ts';
+import {
+  loginDemoAccount,
+  loginWithPassword,
+  type AuthResponse,
+} from '../utils/api.ts';
+
+interface LoginViewProps {
+  onAuthenticated: (auth: AuthResponse) => void;
+}
+
+export function LoginView({ onAuthenticated }: LoginViewProps) {
+  const [roleTab, setRoleTab] = useState<'student' | 'teacher'>('student');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [demoGrade, setDemoGrade] = useState<Grade>(1);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [imgFailed, setImgFailed] = useState(false);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await loginWithPassword(username, password);
+      if (roleTab === 'teacher' && res.user.role !== 'teacher') {
+        throw new Error('Tài khoản này thuộc vai trò Học sinh. Vui lòng chuyển sang tab Học sinh.');
+      }
+      if (roleTab === 'student' && res.user.role !== 'student') {
+        throw new Error('Tài khoản này thuộc vai trò Giáo viên. Vui lòng chuyển sang tab Giáo viên.');
+      }
+      onAuthenticated(res);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Đăng nhập không thành công.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDemoLogin = async (role: 'teacher' | 'student') => {
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await loginDemoAccount(role, role === 'student' ? demoGrade : undefined);
+      onAuthenticated(res);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Không thể đăng nhập tài khoản Demo.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col">
+      {/* Minimal clean header */}
+      <header className="bg-white border-b border-slate-200">
+        <div className="max-w-7xl mx-auto px-6 sm:px-10 h-16 flex items-center justify-between">
+          <span className="font-display text-lg font-bold tracking-tight text-slate-900">
+            Toán tư duy tiểu học
+          </span>
+          <span className="text-xs font-medium text-slate-500">
+            Mầm non &amp; Khối 1 – Khối 5 · Chuẩn Kỳ Thi TIMO
+          </span>
+        </div>
+      </header>
+
+      {/* Main 2-column balanced split */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-6 sm:px-10 py-10 lg:py-14 flex items-center">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch w-full">
+          {/* Left Hero & Cartoon Visual */}
+          <div className="lg:col-span-7 flex flex-col justify-between gap-8">
+            <div className="space-y-4">
+              <p className="text-xs font-semibold tracking-wide text-sky-700">
+                Nền tảng ôn luyện tư duy toán học Mầm non &amp; Tiểu học
+              </p>
+              <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold text-slate-900 leading-tight text-balance">
+                Toán tư duy tiểu học
+              </h1>
+              <p className="text-base text-slate-600 max-w-2xl leading-relaxed">
+                Chương trình luyện thi TIMO phân tầng 4 cấp độ năng lực dành cho trẻ Mầm non và học sinh Khối 1 đến Khối 5 qua 5 chủ đề: Tư duy logic, Số học, Lý thuyết số, Hình học và Tổ hợp.
+              </p>
+            </div>
+
+            <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-white flex-1 min-h-[260px] lg:min-h-[340px]">
+              {!imgFailed ? (
+                <img
+                  src="/src/assets/images/cartoon_math_hero_1796622709400.jpg"
+                  alt="Hình minh họa hoạt hình các bạn nhỏ vui học Toán tư duy tiểu học và hình học tangram"
+                  referrerPolicy="no-referrer"
+                  onError={() => setImgFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center p-8 bg-slate-100 text-slate-600">
+                  <BookOpen className="w-10 h-10 text-sky-600 mb-3" />
+                  <p className="font-display font-semibold text-slate-900">
+                    Toán tư duy tiểu học
+                  </p>
+                </div>
+              )}
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-900/80 via-slate-900/40 to-transparent p-6">
+                <p className="text-sm font-medium text-white">
+                  Mầm non &amp; Khối 1–5 · Trắc nghiệm &amp; Tự luận · Bảng nháp vẽ tay · Xuất đề theo chủ đề TIMO
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Role-Segmented Login Card */}
+          <div className="lg:col-span-5 flex flex-col">
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 flex-1 flex flex-col justify-between">
+              <div className="space-y-6">
+                <div>
+                  <h2 className="font-display text-2xl font-bold text-slate-900">
+                    Đăng nhập hệ thống
+                  </h2>
+                  <p className="text-sm text-slate-600 mt-1">
+                    Chọn đúng vai trò của bạn để vào không gian học tập hoặc quản lý.
+                  </p>
+                </div>
+
+                {/* Role Segmented Control */}
+                <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRoleTab('student');
+                      setError(null);
+                    }}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                      roleTab === 'student'
+                        ? 'bg-white text-sky-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <GraduationCap className="w-4 h-4" />
+                    <span>Học sinh</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRoleTab('teacher');
+                      setError(null);
+                    }}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                      roleTab === 'teacher'
+                        ? 'bg-white text-sky-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>Giáo viên</span>
+                  </button>
+                </div>
+
+                {error && (
+                  <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">
+                    {error}
+                  </div>
+                )}
+
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div>
+                    <label
+                      htmlFor="login-username"
+                      className="block text-sm font-medium text-slate-700 mb-1.5"
+                    >
+                      {roleTab === 'student'
+                        ? 'Mã học sinh / Tên đăng nhập'
+                        : 'Tên đăng nhập giáo viên'}
+                    </label>
+                    <input
+                      id="login-username"
+                      type="text"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder={roleTab === 'student' ? 'Ví dụ: hs_khoi1' : 'Ví dụ: giaovien'}
+                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="login-password"
+                      className="block text-sm font-medium text-slate-700 mb-1.5"
+                    >
+                      Mật khẩu / Mã PIN
+                    </label>
+                    <input
+                      id="login-password"
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Nhập mật khẩu do giáo viên cấp"
+                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500"
+                      required
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-3 px-4 bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                  >
+                    <span>{loading ? 'Đang đăng nhập...' : 'Đăng nhập'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
+              </div>
+
+              {/* Instant Demo Access */}
+              <div className="mt-8 pt-6 border-t border-slate-100 space-y-3">
+                <p className="text-xs font-semibold text-slate-500">
+                  Trải nghiệm nhanh không cần nhập mật khẩu
+                </p>
+
+                {roleTab === 'student' ? (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center gap-2">
+                      <label htmlFor="demo-grade" className="text-xs font-medium text-slate-600 shrink-0">
+                        Chọn khối Demo:
+                      </label>
+                      <select
+                        id="demo-grade"
+                        value={demoGrade}
+                        onChange={(e) => setDemoGrade(Number(e.target.value) as Grade)}
+                        className="flex-1 text-xs font-medium border border-slate-200 rounded-lg px-2.5 py-2 bg-slate-50 text-slate-800"
+                      >
+                        {GRADES.map((g) => (
+                          <option key={g} value={g}>
+                            Học sinh Demo · {formatGradeFullLabel(g)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => handleDemoLogin('student')}
+                      className="w-full py-2.5 px-4 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-sm font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      Vào ngay Tài khoản Học sinh Demo ({formatGradeFullLabel(demoGrade)})
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleDemoLogin('teacher')}
+                    className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    Vào ngay Tài khoản Giáo viên Demo (Cô Minh Anh)
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
