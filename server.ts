@@ -291,15 +291,99 @@ async function startServer() {
     });
   });
 
+  app.get('/api/auth/teacher-setup-status', (_req: Request, res: Response) => {
+    const db = loadDatabase();
+    const hasMainAdmin = db.users.some((u) => u.role === 'teacher' && !u.isDemo);
+    res.json({
+      canSetupMainAdmin: !hasMainAdmin,
+      hasMainAdmin,
+    });
+  });
+
+  app.post('/api/auth/register-teacher', (req: Request, res: Response) => {
+    const fullName = String(req.body?.fullName ?? '').trim();
+    const username = String(req.body?.username ?? '').trim();
+    const password = String(req.body?.password ?? '');
+
+    if (fullName.length < 2 || fullName.length > 100) {
+      res.status(400).json({ error: 'Họ và tên quản trị viên phải từ 2 đến 100 ký tự.' });
+      return;
+    }
+    if (!/^[a-zA-Z0-9._@-]{3,80}$/.test(username)) {
+      res.status(400).json({
+        error: 'Tên đăng nhập dài 3–80 ký tự (chỉ gồm chữ, số, dấu chấm, gạch dưới, gạch ngang hoặc @).',
+      });
+      return;
+    }
+    if (password.length < 6 || password.length > 128) {
+      res.status(400).json({ error: 'Mật khẩu phải có từ 6 đến 128 ký tự.' });
+      return;
+    }
+
+    const db = loadDatabase();
+    const hasMainAdmin = db.users.some((u) => u.role === 'teacher' && !u.isDemo);
+
+    if (hasMainAdmin) {
+      res.status(403).json({
+        error:
+          'Hệ thống chỉ sử dụng duy nhất 1 tài khoản Giáo viên quản trị chính và tài khoản này đã được thiết lập.',
+      });
+      return;
+    }
+
+    if (db.users.some((u) => u.username.toLowerCase() === username.toLowerCase())) {
+      res.status(409).json({ error: `Tên đăng nhập "${username}" đã tồn tại.` });
+      return;
+    }
+
+    const mainAdmin: ServerUserRecord = {
+      id: `tea-admin-${crypto.randomUUID().slice(0, 8)}`,
+      username,
+      fullName,
+      role: 'teacher',
+      passwordHash: hashPassword(password),
+      stars: 0,
+      badges: [],
+      isDemo: false,
+      createdAt: new Date().toISOString(),
+    };
+
+    db.users.push(mainAdmin);
+    saveDatabase(db);
+
+    const token = signToken({
+      uid: mainAdmin.id,
+      role: mainAdmin.role,
+      exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+    });
+
+    res.status(201).json({
+      token,
+      user: toPublicUser(mainAdmin),
+      recommendation: null,
+    });
+  });
+
   app.post('/api/auth/demo', (req: Request, res: Response) => {
     const role = req.body?.role === 'teacher' ? 'teacher' : 'student';
     const gradeNum = Number(req.body?.grade ?? 1);
     const grade = VALID_GRADES.has(gradeNum) ? (gradeNum as Grade) : 1;
 
     const db = loadDatabase();
+    if (role === 'teacher') {
+      const hasMainAdmin = db.users.some((u) => u.role === 'teacher' && !u.isDemo);
+      if (hasMainAdmin) {
+        res.status(403).json({
+          error:
+            'Hệ thống đã kích hoạt tài khoản Giáo viên quản trị chính duy nhất. Vui lòng đăng nhập bằng tài khoản quản trị.',
+        });
+        return;
+      }
+    }
+
     const user =
       role === 'teacher'
-        ? db.users.find((u) => u.role === 'teacher')
+        ? db.users.find((u) => u.role === 'teacher' && u.isDemo)
         : db.users.find((u) => u.role === 'student' && u.grade === grade && u.isDemo) ??
           db.users.find((u) => u.role === 'student');
 
@@ -337,6 +421,45 @@ async function startServer() {
       user: toPublicUser(user),
       recommendation,
     });
+  });
+
+  // ================= TEACHER: SINGLE ADMIN PROFILE UPDATE =================
+  app.put('/api/teacher/account', requireTeacher, (req: AuthedRequest, res: Response) => {
+    const db = loadDatabase();
+    const admin = db.users.find((u) => u.id === req.authUser!.id && u.role === 'teacher');
+    if (!admin) {
+      res.status(404).json({ error: 'Không tìm thấy tài khoản quản trị.' });
+      return;
+    }
+    if (admin.isDemo) {
+      res.status(400).json({ error: 'Không thể chỉnh sửa tài khoản Demo. Vui lòng thiết lập tài khoản Quản trị chính.' });
+      return;
+    }
+
+    const fullName = String(req.body?.fullName ?? admin.fullName).trim();
+    const currentPassword = String(req.body?.currentPassword ?? '');
+    const newPassword = String(req.body?.newPassword ?? '');
+
+    if (fullName.length < 2 || fullName.length > 100) {
+      res.status(400).json({ error: 'Họ và tên phải từ 2 đến 100 ký tự.' });
+      return;
+    }
+
+    if (newPassword.length > 0) {
+      if (!verifyPassword(currentPassword, admin.passwordHash)) {
+        res.status(403).json({ error: 'Mật khẩu hiện tại chưa chính xác.' });
+        return;
+      }
+      if (newPassword.length < 6 || newPassword.length > 128) {
+        res.status(400).json({ error: 'Mật khẩu mới phải có từ 6 đến 128 ký tự.' });
+        return;
+      }
+      admin.passwordHash = hashPassword(newPassword);
+    }
+
+    admin.fullName = fullName;
+    saveDatabase(db);
+    res.json({ user: toPublicUser(admin) });
   });
 
   // ================= TEACHER: STUDENT ACCOUNTS =================

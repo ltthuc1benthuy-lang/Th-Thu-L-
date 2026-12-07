@@ -1,11 +1,14 @@
-import { useState, type FormEvent } from 'react';
-import { ArrowRight, BookOpen, GraduationCap, ShieldCheck } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { ArrowRight, BookOpen, GraduationCap, ShieldCheck, UserPlus } from 'lucide-react';
 import { GRADES, formatGradeFullLabel } from '../constants.ts';
 import type { Grade } from '../types.ts';
 import {
+  fetchTeacherSetupStatus,
   loginDemoAccount,
   loginWithPassword,
+  registerMainTeacherAccount,
   type AuthResponse,
+  type TeacherSetupStatus,
 } from '../utils/api.ts';
 
 interface LoginViewProps {
@@ -14,12 +17,35 @@ interface LoginViewProps {
 
 export function LoginView({ onAuthenticated }: LoginViewProps) {
   const [roleTab, setRoleTab] = useState<'student' | 'teacher'>('student');
+  const [teacherMode, setTeacherMode] = useState<'login' | 'register'>('login');
+  const [setupStatus, setSetupStatus] = useState<TeacherSetupStatus | null>(null);
+
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+
+  // Main admin teacher setup fields (only 1 account allowed)
+  const [regFullName, setRegFullName] = useState('');
+  const [regUsername, setRegUsername] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regConfirmPassword, setRegConfirmPassword] = useState('');
+
   const [demoGrade, setDemoGrade] = useState<Grade>(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    fetchTeacherSetupStatus()
+      .then((status) => {
+        setSetupStatus(status);
+        if (status.hasMainAdmin) {
+          setTeacherMode('login');
+        }
+      })
+      .catch(() => {
+        // Non-blocking fallback if status check fails temporarily
+      });
+  }, []);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -36,6 +62,30 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
       onAuthenticated(res);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Đăng nhập không thành công.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRegisterTeacher = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (regPassword !== regConfirmPassword) {
+      setError('Mật khẩu xác nhận chưa trùng khớp.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await registerMainTeacherAccount({
+        fullName: regFullName,
+        username: regUsername,
+        password: regPassword,
+      });
+      onAuthenticated(res);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : 'Không thể thiết lập tài khoản quản trị.'
+      );
     } finally {
       setLoading(false);
     }
@@ -157,70 +207,200 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
                   </button>
                 </div>
 
+                {roleTab === 'teacher' && !setupStatus?.hasMainAdmin && (
+                  <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTeacherMode('login');
+                        setError(null);
+                      }}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                        teacherMode === 'login'
+                          ? 'bg-sky-50 text-sky-700'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Đăng nhập Quản trị
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTeacherMode('register');
+                        setError(null);
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                        teacherMode === 'register'
+                          ? 'bg-sky-50 text-sky-700'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Thiết lập tài khoản Quản trị chính</span>
+                    </button>
+                  </div>
+                )}
+
                 {error && (
                   <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">
                     {error}
                   </div>
                 )}
 
-                <form onSubmit={handleSubmit} className="space-y-4">
-                  <div>
-                    <label
-                      htmlFor="login-username"
-                      className="block text-sm font-medium text-slate-700 mb-1.5"
-                    >
-                      {roleTab === 'student'
-                        ? 'Mã học sinh / Tên đăng nhập'
-                        : 'Tên đăng nhập giáo viên'}
-                    </label>
-                    <input
-                      id="login-username"
-                      type="text"
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder={roleTab === 'student' ? 'Ví dụ: hs_khoi1' : 'Ví dụ: giaovien'}
-                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500"
-                      required
-                    />
-                  </div>
+                {roleTab === 'teacher' &&
+                teacherMode === 'register' &&
+                !setupStatus?.hasMainAdmin ? (
+                    <form onSubmit={handleRegisterTeacher} className="space-y-3.5">
+                      <p className="text-xs text-slate-600 bg-sky-50/70 border border-sky-200 rounded-xl p-3">
+                        Hệ thống chỉ dùng <strong>1 tài khoản Giáo viên quản trị chính duy nhất</strong> để quản lý học sinh, tài liệu PDF và bộ đề.
+                      </p>
+                      <div>
+                        <label
+                          htmlFor="reg-fullname"
+                          className="block text-xs font-semibold text-slate-700 mb-1"
+                        >
+                          Họ và tên Giáo viên quản trị
+                        </label>
+                        <input
+                          id="reg-fullname"
+                          type="text"
+                          value={regFullName}
+                          onChange={(e) => setRegFullName(e.target.value)}
+                          placeholder="Ví dụ: Cô Lê Thị Thu"
+                          className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500"
+                          required
+                        />
+                      </div>
 
-                  <div>
-                    <label
-                      htmlFor="login-password"
-                      className="block text-sm font-medium text-slate-700 mb-1.5"
-                    >
-                      Mật khẩu / Mã PIN
-                    </label>
-                    <input
-                      id="login-password"
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Nhập mật khẩu do giáo viên cấp"
-                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500"
-                      required
-                    />
-                  </div>
+                      <div>
+                        <label
+                          htmlFor="reg-username"
+                          className="block text-xs font-semibold text-slate-700 mb-1"
+                        >
+                          Tên đăng nhập hoặc Email
+                        </label>
+                        <input
+                          id="reg-username"
+                          type="text"
+                          value={regUsername}
+                          onChange={(e) => setRegUsername(e.target.value)}
+                          placeholder="Ví dụ: giaovien_thu hoặc email@truong.edu.vn"
+                          className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500"
+                          required
+                        />
+                      </div>
 
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full py-3 px-4 bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
-                  >
-                    <span>{loading ? 'Đang đăng nhập...' : 'Đăng nhập'}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </form>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label
+                            htmlFor="reg-password"
+                            className="block text-xs font-semibold text-slate-700 mb-1"
+                          >
+                            Mật khẩu (từ 6 ký tự)
+                          </label>
+                          <input
+                            id="reg-password"
+                            type="password"
+                            value={regPassword}
+                            onChange={(e) => setRegPassword(e.target.value)}
+                            placeholder="Nhập mật khẩu"
+                            minLength={6}
+                            className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="reg-confirm"
+                            className="block text-xs font-semibold text-slate-700 mb-1"
+                          >
+                            Xác nhận mật khẩu
+                          </label>
+                          <input
+                            id="reg-confirm"
+                            type="password"
+                            value={regConfirmPassword}
+                            onChange={(e) => setRegConfirmPassword(e.target.value)}
+                            placeholder="Nhập lại mật khẩu"
+                            minLength={6}
+                            className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500"
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full py-3 px-4 bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                      >
+                        <UserPlus className="w-4 h-4" />
+                        <span>{loading ? 'Đang thiết lập...' : 'Tạo tài khoản Quản trị & Đăng nhập'}</span>
+                      </button>
+                    </form>
+                ) : (
+                  <form onSubmit={handleSubmit} className="space-y-4">
+                    <div>
+                      <label
+                        htmlFor="login-username"
+                        className="block text-sm font-medium text-slate-700 mb-1.5"
+                      >
+                        {roleTab === 'student'
+                          ? 'Mã học sinh / Tên đăng nhập'
+                          : 'Tên đăng nhập giáo viên'}
+                      </label>
+                      <input
+                        id="login-username"
+                        type="text"
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        placeholder={roleTab === 'student' ? 'Ví dụ: hs_khoi1' : 'Ví dụ: giaovien_thu'}
+                        className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="login-password"
+                        className="block text-sm font-medium text-slate-700 mb-1.5"
+                      >
+                        Mật khẩu / Mã PIN
+                      </label>
+                      <input
+                        id="login-password"
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={
+                          roleTab === 'student'
+                            ? 'Nhập mật khẩu do giáo viên cấp'
+                            : 'Nhập mật khẩu tài khoản giáo viên'
+                        }
+                        className="w-full px-3.5 py-2.5 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        required
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="w-full py-3 px-4 bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                    >
+                      <span>{loading ? 'Đang đăng nhập...' : 'Đăng nhập'}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </form>
+                )}
               </div>
 
               {/* Instant Demo Access */}
               <div className="mt-8 pt-6 border-t border-slate-100 space-y-3">
-                <p className="text-xs font-semibold text-slate-500">
-                  Trải nghiệm nhanh không cần nhập mật khẩu
-                </p>
-
                 {roleTab === 'student' ? (
                   <div className="space-y-2.5">
+                    <p className="text-xs font-semibold text-slate-500">
+                      Trải nghiệm nhanh không cần nhập mật khẩu
+                    </p>
                     <div className="flex items-center gap-2">
                       <label htmlFor="demo-grade" className="text-xs font-medium text-slate-600 shrink-0">
                         Chọn khối Demo:
@@ -247,15 +427,24 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
                       Vào ngay Tài khoản Học sinh Demo ({formatGradeFullLabel(demoGrade)})
                     </button>
                   </div>
+                ) : setupStatus?.hasMainAdmin ? (
+                  <p className="text-xs text-slate-500">
+                    Hệ thống sử dụng duy nhất <strong>1 tài khoản Giáo viên quản trị chính</strong> đã được kích hoạt.
+                  </p>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={() => handleDemoLogin('teacher')}
-                    className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-60"
-                  >
-                    Vào ngay Tài khoản Giáo viên Demo (Cô Minh Anh)
-                  </button>
+                  <div className="space-y-2.5">
+                    <p className="text-xs font-semibold text-slate-500">
+                      Dùng thử trước khi thiết lập tài khoản Quản trị chính
+                    </p>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => handleDemoLogin('teacher')}
+                      className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      Vào ngay Tài khoản Giáo viên Demo (Cô Minh Anh)
+                    </button>
+                  </div>
                 )}
               </div>
             </div>

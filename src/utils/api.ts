@@ -62,6 +62,45 @@ export async function loginWithPassword(
   });
 }
 
+export interface TeacherSetupStatus {
+  canSetupMainAdmin: boolean;
+  hasMainAdmin: boolean;
+}
+
+export async function fetchTeacherSetupStatus(): Promise<TeacherSetupStatus> {
+  return apiRequest<TeacherSetupStatus>('/api/auth/teacher-setup-status', null);
+}
+
+export async function registerMainTeacherAccount(payload: {
+  fullName: string;
+  username: string;
+  password: string;
+}): Promise<AuthResponse> {
+  return apiRequest<AuthResponse>('/api/auth/register-teacher', null, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateMainTeacherAccount(
+  token: string,
+  payload: {
+    fullName: string;
+    currentPassword?: string;
+    newPassword?: string;
+  }
+): Promise<PublicUser> {
+  const data = await apiRequest<{ user: PublicUser }>(
+    '/api/teacher/account',
+    token,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }
+  );
+  return data.user;
+}
+
 export async function loginDemoAccount(
   role: 'teacher' | 'student',
   grade?: Grade

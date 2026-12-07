@@ -8,6 +8,7 @@ import {
   Pencil,
   Plus,
   Search,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
@@ -41,6 +42,7 @@ import {
   fetchSubmissions,
   generateAiDraftFromPdf,
   updateLesson,
+  updateMainTeacherAccount,
   updateStudent,
   uploadPdf,
   type EnrichedSubmission,
@@ -68,6 +70,7 @@ export function TeacherDashboard({
   onLogout,
 }: TeacherDashboardProps) {
   const [activeTab, setActiveTab] = useState<TeacherTab>('overview');
+  const [adminUser, setAdminUser] = useState<PublicUser>(user);
   const [students, setStudents] = useState<StudentWithStats[]>([]);
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [pdfs, setPdfs] = useState<PdfDocument[]>([]);
@@ -99,6 +102,13 @@ export function TeacherDashboard({
   const [stClassName, setStClassName] = useState('1A');
   const [stPassword, setStPassword] = useState('');
   const [savingStudent, setSavingStudent] = useState(false);
+
+  // Single Main Admin Account Settings Modal
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [adminFullName, setAdminFullName] = useState(user.fullName);
+  const [adminCurrentPwd, setAdminCurrentPwd] = useState('');
+  const [adminNewPwd, setAdminNewPwd] = useState('');
+  const [savingAdmin, setSavingAdmin] = useState(false);
 
   // PDF Upload Form
   const [pdfTitle, setPdfTitle] = useState('');
@@ -210,6 +220,29 @@ export function TeacherDashboard({
       setSubmissions((prev) => prev.filter((item) => item.studentId !== st.id));
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Không thể xóa học sinh.');
+    }
+  };
+
+  const handleUpdateMainAdmin = async (e: FormEvent) => {
+    e.preventDefault();
+    setSavingAdmin(true);
+    setErrorMsg(null);
+    try {
+      const updated = await updateMainTeacherAccount(token, {
+        fullName: adminFullName,
+        currentPassword: adminCurrentPwd || undefined,
+        newPassword: adminNewPwd || undefined,
+      });
+      setAdminUser(updated);
+      setAdminModalOpen(false);
+      setAdminCurrentPwd('');
+      setAdminNewPwd('');
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Không thể cập nhật tài khoản quản trị.'
+      );
+    } finally {
+      setSavingAdmin(false);
     }
   };
 
@@ -410,7 +443,7 @@ export function TeacherDashboard({
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-slate-200">
             <div>
               <p className="text-xs font-semibold text-sky-700">
-                Cổng Quản Trị Giáo Viên · {user.fullName}
+                Tài khoản Quản trị chính · {adminUser.fullName}
               </p>
               <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 mt-1">
                 {activeTab === 'overview' && 'Theo dõi tiến độ & Chấm bài'}
@@ -680,6 +713,36 @@ export function TeacherDashboard({
                   </tbody>
                 </table>
               </div>
+            </div>
+
+            {/* Single Main Admin Account Card */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h2 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-sky-600" />
+                  <span>Tài khoản Giáo viên quản trị chính (Duy nhất 1 tài khoản)</span>
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Tên đăng nhập: <span className="font-mono font-semibold text-slate-800">{adminUser.username}</span> ·{' '}
+                  {adminUser.fullName}
+                  {adminUser.isDemo ? ' (Chế độ Demo — đăng xuất và thiết lập tài khoản chính để khóa quyền quản trị)' : ' · Quản trị chính thức'}
+                </p>
+              </div>
+              {!adminUser.isDemo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminFullName(adminUser.fullName);
+                    setAdminCurrentPwd('');
+                    setAdminNewPwd('');
+                    setAdminModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer whitespace-nowrap"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Đổi tên / Mật khẩu Quản trị</span>
+                </button>
+              )}
             </div>
           </div>
         ) : activeTab === 'ai-pdf' ? (
@@ -1255,6 +1318,91 @@ export function TeacherDashboard({
                   className="px-5 py-2 text-sm font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-xl cursor-pointer disabled:opacity-60"
                 >
                   {savingStudent ? 'Đang lưu...' : 'Lưu tài khoản'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Single Main Admin Profile Update Modal */}
+      {adminModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setAdminModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold text-slate-900">
+                Cập nhật tài khoản Quản trị chính
+              </h3>
+              <button
+                type="button"
+                onClick={() => setAdminModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateMainAdmin} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Họ và tên hiển thị
+                </label>
+                <input
+                  type="text"
+                  value={adminFullName}
+                  onChange={(e) => setAdminFullName(e.target.value)}
+                  className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Mật khẩu hiện tại (chỉ nhập nếu muốn đổi mật khẩu)
+                </label>
+                <input
+                  type="password"
+                  value={adminCurrentPwd}
+                  onChange={(e) => setAdminCurrentPwd(e.target.value)}
+                  className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Mật khẩu mới (tối thiểu 6 ký tự)
+                </label>
+                <input
+                  type="password"
+                  value={adminNewPwd}
+                  onChange={(e) => setAdminNewPwd(e.target.value)}
+                  minLength={6}
+                  className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAdminModalOpen(false)}
+                  className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingAdmin}
+                  className="px-5 py-2 text-sm font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-xl cursor-pointer disabled:opacity-60"
+                >
+                  {savingAdmin ? 'Đang lưu...' : 'Lưu thay đổi'}
                 </button>
               </div>
             </form>
