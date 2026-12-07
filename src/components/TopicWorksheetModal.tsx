@@ -109,7 +109,7 @@ export function TopicWorksheetModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Phiếu bài tập theo chủ đề TIMO"
+      aria-label="Phiếu bài tập theo chủ đề"
     >
       <div
         className="bg-white rounded-2xl border border-slate-200 max-w-4xl w-full max-h-[90vh] flex flex-col shadow-xl overflow-hidden"
@@ -204,7 +204,7 @@ export function TopicWorksheetModal({
 
             {worksheet.questions.length === 0 ? (
               <p className="text-sm text-slate-600">
-                Chưa có bài tập cho chủ đề này. Hãy nhấn &ldquo;Tạo bộ tương tự mới (AI)&rdquo; để trích xuất trực tiếp từ sách TIMO!
+                Chưa có bài tập cho chủ đề này. Hãy nhấn &ldquo;Tạo bộ tương tự mới (AI)&rdquo; để trích xuất trực tiếp từ tài liệu PDF!
               </p>
             ) : (
               <div className="space-y-6">

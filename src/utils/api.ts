@@ -10,6 +10,31 @@ import type {
   Question,
   TopicId,
 } from '../types.ts';
+import {
+  isLocalToken,
+  localCreateLesson,
+  localCreateStudent,
+  localDeleteLesson,
+  localDeletePdf,
+  localDeleteStudent,
+  localDownloadStudentsCsv,
+  localFetchLessons,
+  localFetchPdfBlobUrl,
+  localFetchPdfs,
+  localFetchStudents,
+  localFetchSubmissions,
+  localFetchTopicWorksheet,
+  localGenerateAiDraftFromPdf,
+  localGetTeacherSetupStatus,
+  localLoginWithPassword,
+  localRegisterMainTeacherAccount,
+  localSubmitPracticeAttempt,
+  localUpdateLesson,
+  localUpdateMainTeacherAccount,
+  localUpdateStudent,
+  localUploadPdf,
+  localReviewSubmissionAnswer,
+} from './localFallback.ts';
 
 export interface EnrichedSubmission extends AttemptSubmission {
   lessonSnapshot: Lesson | null;
@@ -27,6 +52,28 @@ export interface AuthResponse {
   recommendation: AdaptiveRecommendation | null;
 }
 
+export interface TeacherSetupStatus {
+  canSetupMainAdmin: boolean;
+  hasMainAdmin: boolean;
+}
+
+export interface TopicWorksheet {
+  grade: Grade;
+  topic: TopicId;
+  sourcePdfTitle: string;
+  generatedByAi: boolean;
+  titleVi: string;
+  titleEn: string;
+  questions: Question[];
+}
+
+class BackendUnreachableError extends Error {
+  constructor(message = 'Backend unavailable') {
+    super(message);
+    this.name = 'BackendUnreachableError';
+  }
+}
+
 async function apiRequest<T>(
   url: string,
   token: string | null,
@@ -40,35 +87,73 @@ async function apiRequest<T>(
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(url, {
-    ...options,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...options,
+      headers,
+    });
+  } catch {
+    throw new BackendUnreachableError();
+  }
 
-  const data = await res.json().catch(() => ({}));
+  const contentType = res.headers.get('content-type') ?? '';
+  if (!contentType.includes('application/json')) {
+    throw new BackendUnreachableError();
+  }
+
+  const data = await res.json().catch(() => null);
+  if (data === null) {
+    throw new BackendUnreachableError();
+  }
+
   if (!res.ok) {
-    throw new Error((data as { error?: string }).error || 'Đã xảy ra lỗi khi kết nối máy chủ.');
+    throw new Error(
+      (data as { error?: string }).error || 'Đã xảy ra lỗi khi xử lý yêu cầu.'
+    );
   }
   return data as T;
+}
+
+async function withFallback<T>(
+  token: string | null,
+  serverCall: () => Promise<T>,
+  localCall: () => T | Promise<T>
+): Promise<T> {
+  if (isLocalToken(token)) {
+    return await localCall();
+  }
+  try {
+    return await serverCall();
+  } catch (err) {
+    if (err instanceof BackendUnreachableError) {
+      return await localCall();
+    }
+    throw err;
+  }
 }
 
 export async function loginWithPassword(
   username: string,
   password: string
 ): Promise<AuthResponse> {
-  return apiRequest<AuthResponse>('/api/auth/login', null, {
-    method: 'POST',
-    body: JSON.stringify({ username, password }),
-  });
-}
-
-export interface TeacherSetupStatus {
-  canSetupMainAdmin: boolean;
-  hasMainAdmin: boolean;
+  return withFallback(
+    null,
+    () =>
+      apiRequest<AuthResponse>('/api/auth/login', null, {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
+      }),
+    () => localLoginWithPassword(username, password)
+  );
 }
 
 export async function fetchTeacherSetupStatus(): Promise<TeacherSetupStatus> {
-  return apiRequest<TeacherSetupStatus>('/api/auth/teacher-setup-status', null);
+  return withFallback(
+    null,
+    () => apiRequest<TeacherSetupStatus>('/api/auth/teacher-setup-status', null),
+    () => localGetTeacherSetupStatus()
+  );
 }
 
 export async function registerMainTeacherAccount(payload: {
@@ -76,10 +161,15 @@ export async function registerMainTeacherAccount(payload: {
   username: string;
   password: string;
 }): Promise<AuthResponse> {
-  return apiRequest<AuthResponse>('/api/auth/register-teacher', null, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  return withFallback(
+    null,
+    () =>
+      apiRequest<AuthResponse>('/api/auth/register-teacher', null, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    () => localRegisterMainTeacherAccount(payload)
+  );
 }
 
 export async function updateMainTeacherAccount(
@@ -90,30 +180,33 @@ export async function updateMainTeacherAccount(
     newPassword?: string;
   }
 ): Promise<PublicUser> {
-  const data = await apiRequest<{ user: PublicUser }>(
-    '/api/teacher/account',
+  return withFallback(
     token,
-    {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    }
+    async () => {
+      const data = await apiRequest<{ user: PublicUser }>(
+        '/api/teacher/account',
+        token,
+        {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        }
+      );
+      return data.user;
+    },
+    () => localUpdateMainTeacherAccount(token, payload)
   );
-  return data.user;
 }
 
-export async function loginDemoAccount(
-  role: 'teacher' | 'student',
-  grade?: Grade
-): Promise<AuthResponse> {
-  return apiRequest<AuthResponse>('/api/auth/demo', null, {
-    method: 'POST',
-    body: JSON.stringify({ role, grade }),
-  });
-}
 
 export async function fetchLessons(token: string): Promise<Lesson[]> {
-  const data = await apiRequest<{ lessons: Lesson[] }>('/api/lessons', token);
-  return data.lessons;
+  return withFallback(
+    token,
+    async () => {
+      const data = await apiRequest<{ lessons: Lesson[] }>('/api/lessons', token);
+      return data.lessons;
+    },
+    () => localFetchLessons(token)
+  );
 }
 
 export async function createLesson(
@@ -132,11 +225,17 @@ export async function createLesson(
     questions: Question[];
   }
 ): Promise<Lesson> {
-  const data = await apiRequest<{ lesson: Lesson }>('/api/lessons', token, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-  return data.lesson;
+  return withFallback(
+    token,
+    async () => {
+      const data = await apiRequest<{ lesson: Lesson }>('/api/lessons', token, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      return data.lesson;
+    },
+    () => localCreateLesson(token, payload)
+  );
 }
 
 export async function updateLesson(
@@ -144,22 +243,44 @@ export async function updateLesson(
   id: string,
   payload: Partial<Lesson>
 ): Promise<Lesson> {
-  const data = await apiRequest<{ lesson: Lesson }>(`/api/lessons/${id}`, token, {
-    method: 'PUT',
-    body: JSON.stringify(payload),
-  });
-  return data.lesson;
+  return withFallback(
+    token,
+    async () => {
+      const data = await apiRequest<{ lesson: Lesson }>(
+        `/api/lessons/${id}`,
+        token,
+        {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        }
+      );
+      return data.lesson;
+    },
+    () => localUpdateLesson(token, id, payload)
+  );
 }
 
 export async function deleteLesson(token: string, id: string): Promise<void> {
-  await apiRequest<{ ok: boolean }>(`/api/lessons/${id}`, token, {
-    method: 'DELETE',
-  });
+  await withFallback<void>(
+    token,
+    async () => {
+      await apiRequest<{ ok: boolean }>(`/api/lessons/${id}`, token, {
+        method: 'DELETE',
+      });
+    },
+    () => localDeleteLesson(token, id)
+  );
 }
 
 export async function fetchPdfs(token: string): Promise<PdfDocument[]> {
-  const data = await apiRequest<{ pdfs: PdfDocument[] }>('/api/pdfs', token);
-  return data.pdfs;
+  return withFallback(
+    token,
+    async () => {
+      const data = await apiRequest<{ pdfs: PdfDocument[] }>('/api/pdfs', token);
+      return data.pdfs;
+    },
+    () => localFetchPdfs(token)
+  );
 }
 
 export async function uploadPdf(
@@ -173,30 +294,56 @@ export async function uploadPdf(
     base64Data: string;
   }
 ): Promise<PdfDocument> {
-  const data = await apiRequest<{ pdf: PdfDocument }>('/api/pdfs', token, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-  return data.pdf;
+  return withFallback(
+    token,
+    async () => {
+      const data = await apiRequest<{ pdf: PdfDocument }>('/api/pdfs', token, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      return data.pdf;
+    },
+    () => localUploadPdf(token, payload)
+  );
 }
 
 export async function deletePdf(token: string, id: string): Promise<void> {
-  await apiRequest<{ ok: boolean }>(`/api/pdfs/${id}`, token, {
-    method: 'DELETE',
-  });
+  await withFallback<void>(
+    token,
+    async () => {
+      await apiRequest<{ ok: boolean }>(`/api/pdfs/${id}`, token, {
+        method: 'DELETE',
+      });
+    },
+    () => localDeletePdf(token, id)
+  );
 }
 
-export async function fetchPdfBlobUrl(token: string, pdfId: string): Promise<string> {
-  const res = await fetch(`/api/pdfs/${pdfId}/file`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
-  if (!res.ok) {
-    throw new Error('Không thể tải tệp PDF từ máy chủ.');
+export async function fetchPdfBlobUrl(
+  token: string,
+  pdfId: string
+): Promise<string> {
+  if (isLocalToken(token)) {
+    return localFetchPdfBlobUrl(token, pdfId);
   }
-  const blob = await res.blob();
-  return URL.createObjectURL(blob);
+  try {
+    const res = await fetch(`/api/pdfs/${pdfId}/file`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!res.ok) {
+      if (!contentType.includes('application/json')) {
+        return localFetchPdfBlobUrl(token, pdfId);
+      }
+      throw new Error('Không thể tải tệp PDF từ máy chủ.');
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  } catch {
+    return localFetchPdfBlobUrl(token, pdfId);
+  }
 }
 
 export async function generateAiDraftFromPdf(
@@ -216,29 +363,25 @@ export async function generateAiDraftFromPdf(
   descriptionEn: string;
   questions: Question[];
 }> {
-  const data = await apiRequest<{
-    draft: {
-      titleVi: string;
-      titleEn: string;
-      descriptionVi: string;
-      descriptionEn: string;
-      questions: Question[];
-    };
-  }>('/api/teacher/ai/generate-from-pdf', token, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-  return data.draft;
-}
-
-export interface TopicWorksheet {
-  grade: Grade;
-  topic: TopicId;
-  sourcePdfTitle: string;
-  generatedByAi: boolean;
-  titleVi: string;
-  titleEn: string;
-  questions: Question[];
+  return withFallback(
+    token,
+    async () => {
+      const data = await apiRequest<{
+        draft: {
+          titleVi: string;
+          titleEn: string;
+          descriptionVi: string;
+          descriptionEn: string;
+          questions: Question[];
+        };
+      }>('/api/teacher/ai/generate-from-pdf', token, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      return data.draft;
+    },
+    () => localGenerateAiDraftFromPdf(token, payload)
+  );
 }
 
 export async function fetchTopicWorksheet(
@@ -250,23 +393,35 @@ export async function fetchTopicWorksheet(
     count?: number;
   }
 ): Promise<TopicWorksheet> {
-  const data = await apiRequest<{ worksheet: TopicWorksheet }>(
-    '/api/materials/topic-worksheet',
+  return withFallback(
     token,
-    {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }
+    async () => {
+      const data = await apiRequest<{ worksheet: TopicWorksheet }>(
+        '/api/materials/topic-worksheet',
+        token,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+      return data.worksheet;
+    },
+    () => localFetchTopicWorksheet(token, payload)
   );
-  return data.worksheet;
 }
 
 export async function fetchStudents(token: string): Promise<StudentWithStats[]> {
-  const data = await apiRequest<{ students: StudentWithStats[] }>(
-    '/api/teacher/students',
-    token
+  return withFallback(
+    token,
+    async () => {
+      const data = await apiRequest<{ students: StudentWithStats[] }>(
+        '/api/teacher/students',
+        token
+      );
+      return data.students;
+    },
+    () => localFetchStudents(token)
   );
-  return data.students;
 }
 
 export async function createStudent(
@@ -279,15 +434,21 @@ export async function createStudent(
     className: string;
   }
 ): Promise<PublicUser> {
-  const data = await apiRequest<{ student: PublicUser }>(
-    '/api/teacher/students',
+  return withFallback(
     token,
-    {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }
+    async () => {
+      const data = await apiRequest<{ student: PublicUser }>(
+        '/api/teacher/students',
+        token,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+      return data.student;
+    },
+    () => localCreateStudent(token, payload)
   );
-  return data.student;
 }
 
 export async function updateStudent(
@@ -301,49 +462,79 @@ export async function updateStudent(
     password?: string;
   }
 ): Promise<PublicUser> {
-  const data = await apiRequest<{ student: PublicUser }>(
-    `/api/teacher/students/${id}`,
+  return withFallback(
     token,
-    {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    }
+    async () => {
+      const data = await apiRequest<{ student: PublicUser }>(
+        `/api/teacher/students/${id}`,
+        token,
+        {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        }
+      );
+      return data.student;
+    },
+    () => localUpdateStudent(token, id, payload)
   );
-  return data.student;
 }
 
 export async function deleteStudent(token: string, id: string): Promise<void> {
-  await apiRequest<{ ok: boolean }>(`/api/teacher/students/${id}`, token, {
-    method: 'DELETE',
-  });
+  await withFallback<void>(
+    token,
+    async () => {
+      await apiRequest<{ ok: boolean }>(`/api/teacher/students/${id}`, token, {
+        method: 'DELETE',
+      });
+    },
+    () => localDeleteStudent(token, id)
+  );
 }
 
 export async function downloadStudentsCsv(token: string): Promise<void> {
-  const res = await fetch('/api/teacher/students/export', {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
-  if (!res.ok) {
-    throw new Error('Không thể xuất danh sách học sinh.');
+  if (isLocalToken(token)) {
+    localDownloadStudentsCsv(token);
+    return;
   }
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'danh_sach_hoc_sinh_timo.csv';
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  try {
+    const res = await fetch('/api/teacher/students/export', {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    const ct = res.headers.get('content-type') ?? '';
+    if (!res.ok || ct.includes('text/html')) {
+      localDownloadStudentsCsv(token);
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'danh_sach_hoc_sinh.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  } catch {
+    localDownloadStudentsCsv(token);
+  }
 }
 
-export async function fetchSubmissions(token: string): Promise<EnrichedSubmission[]> {
-  const data = await apiRequest<{ submissions: EnrichedSubmission[] }>(
-    '/api/submissions',
-    token
+export async function fetchSubmissions(
+  token: string
+): Promise<EnrichedSubmission[]> {
+  return withFallback(
+    token,
+    async () => {
+      const data = await apiRequest<{ submissions: EnrichedSubmission[] }>(
+        '/api/submissions',
+        token
+      );
+      return data.submissions;
+    },
+    () => localFetchSubmissions(token)
   );
-  return data.submissions;
 }
 
 export async function submitPracticeAttempt(
@@ -365,10 +556,15 @@ export async function submitPracticeAttempt(
   user: PublicUser;
   recommendation: AdaptiveRecommendation | null;
 }> {
-  return apiRequest('/api/submissions', token, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  return withFallback(
+    token,
+    () =>
+      apiRequest('/api/submissions', token, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    () => localSubmitPracticeAttempt(token, payload)
+  );
 }
 
 export async function reviewSubmissionAnswer(
@@ -380,13 +576,19 @@ export async function reviewSubmissionAnswer(
     isCorrect?: boolean;
   }
 ): Promise<EnrichedSubmission> {
-  const data = await apiRequest<{ submission: EnrichedSubmission }>(
-    `/api/teacher/submissions/${submissionId}/review`,
+  return withFallback(
     token,
-    {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }
+    async () => {
+      const data = await apiRequest<{ submission: EnrichedSubmission }>(
+        `/api/teacher/submissions/${submissionId}/review`,
+        token,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        }
+      );
+      return data.submission;
+    },
+    () => localReviewSubmissionAnswer(token, submissionId, payload)
   );
-  return data.submission;
 }

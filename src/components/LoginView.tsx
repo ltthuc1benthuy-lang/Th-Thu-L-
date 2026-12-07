@@ -1,10 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowRight, BookOpen, GraduationCap, ShieldCheck, UserPlus } from 'lucide-react';
-import { GRADES, formatGradeFullLabel } from '../constants.ts';
-import type { Grade } from '../types.ts';
 import {
   fetchTeacherSetupStatus,
-  loginDemoAccount,
   loginWithPassword,
   registerMainTeacherAccount,
   type AuthResponse,
@@ -29,7 +26,6 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
 
-  const [demoGrade, setDemoGrade] = useState<Grade>(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
@@ -38,9 +34,7 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
     fetchTeacherSetupStatus()
       .then((status) => {
         setSetupStatus(status);
-        if (status.hasMainAdmin) {
-          setTeacherMode('login');
-        }
+        setTeacherMode(status.hasMainAdmin ? 'login' : 'register');
       })
       .catch(() => {
         // Non-blocking fallback if status check fails temporarily
@@ -91,19 +85,6 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
     }
   };
 
-  const handleDemoLogin = async (role: 'teacher' | 'student') => {
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await loginDemoAccount(role, role === 'student' ? demoGrade : undefined);
-      onAuthenticated(res);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Không thể đăng nhập tài khoản Demo.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       {/* Minimal clean header */}
@@ -113,7 +94,7 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
             Toán tư duy tiểu học
           </span>
           <span className="text-xs font-medium text-slate-500">
-            Mầm non &amp; Khối 1 – Khối 5 · Chuẩn Kỳ Thi TIMO
+            Mầm non &amp; Khối 1 – Khối 5 · Toán Tư Duy
           </span>
         </div>
       </header>
@@ -131,7 +112,7 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
                 Toán tư duy tiểu học
               </h1>
               <p className="text-base text-slate-600 max-w-2xl leading-relaxed">
-                Chương trình luyện thi TIMO phân tầng 4 cấp độ năng lực dành cho trẻ Mầm non và học sinh Khối 1 đến Khối 5 qua 5 chủ đề: Tư duy logic, Số học, Lý thuyết số, Hình học và Tổ hợp.
+                Chương trình Toán tư duy phân tầng 4 cấp độ năng lực dành cho trẻ Mầm non và học sinh Khối 1 đến Khối 5 qua 5 chủ đề: Tư duy logic, Số học, Lý thuyết số, Hình học và Tổ hợp.
               </p>
             </div>
 
@@ -154,7 +135,7 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
               )}
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-900/80 via-slate-900/40 to-transparent p-6">
                 <p className="text-sm font-medium text-white">
-                  Mầm non &amp; Khối 1–5 · Trắc nghiệm &amp; Tự luận · Bảng nháp vẽ tay · Xuất đề theo chủ đề TIMO
+                  Mầm non &amp; Khối 1–5 · Trắc nghiệm &amp; Tự luận · Bảng nháp vẽ tay · Xuất đề theo chủ đề
                 </p>
               </div>
             </div>
@@ -394,57 +375,17 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
                 )}
               </div>
 
-              {/* Instant Demo Access */}
-              <div className="mt-8 pt-6 border-t border-slate-100 space-y-3">
+              <div className="mt-6 pt-5 border-t border-slate-100">
                 {roleTab === 'student' ? (
-                  <div className="space-y-2.5">
-                    <p className="text-xs font-semibold text-slate-500">
-                      Trải nghiệm nhanh không cần nhập mật khẩu
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <label htmlFor="demo-grade" className="text-xs font-medium text-slate-600 shrink-0">
-                        Chọn khối Demo:
-                      </label>
-                      <select
-                        id="demo-grade"
-                        value={demoGrade}
-                        onChange={(e) => setDemoGrade(Number(e.target.value) as Grade)}
-                        className="flex-1 text-xs font-medium border border-slate-200 rounded-lg px-2.5 py-2 bg-slate-50 text-slate-800"
-                      >
-                        {GRADES.map((g) => (
-                          <option key={g} value={g}>
-                            Học sinh Demo · {formatGradeFullLabel(g)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() => handleDemoLogin('student')}
-                      className="w-full py-2.5 px-4 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-sm font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-60"
-                    >
-                      Vào ngay Tài khoản Học sinh Demo ({formatGradeFullLabel(demoGrade)})
-                    </button>
-                  </div>
-                ) : setupStatus?.hasMainAdmin ? (
-                  <p className="text-xs text-slate-500">
-                    Hệ thống sử dụng duy nhất <strong>1 tài khoản Giáo viên quản trị chính</strong> đã được kích hoạt.
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Tài khoản Học sinh do <strong>Giáo viên quản trị</strong> tạo và cấp mật khẩu trong trang Quản trị.
                   </p>
                 ) : (
-                  <div className="space-y-2.5">
-                    <p className="text-xs font-semibold text-slate-500">
-                      Dùng thử trước khi thiết lập tài khoản Quản trị chính
-                    </p>
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() => handleDemoLogin('teacher')}
-                      className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-60"
-                    >
-                      Vào ngay Tài khoản Giáo viên Demo (Cô Minh Anh)
-                    </button>
-                  </div>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    {setupStatus?.hasMainAdmin
+                      ? 'Hệ thống sử dụng duy nhất 1 tài khoản Giáo viên quản trị chính đã thiết lập.'
+                      : 'Chưa có tài khoản Quản trị chính. Chọn "Thiết lập tài khoản Quản trị chính" ở trên để khởi tạo và tạo tài khoản cho học sinh.'}
+                  </p>
                 )}
               </div>
             </div>

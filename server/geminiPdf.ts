@@ -94,13 +94,13 @@ export async function generateQuestionsFromPdf(
     const gradeLabel =
       input.grade === 0 ? 'Mầm non (4–5 tuổi)' : `Khối ${input.grade}`;
 
-    const promptText = `Bạn là chuyên gia ra đề Toán Tư Duy Quốc tế TIMO cho trẻ Mầm non và học sinh tiểu học (Khối 1 đến Khối 5).
+    const promptText = `Bạn là chuyên gia ra đề Toán Tư Duy cho trẻ Mầm non và học sinh tiểu học (Khối 1 đến Khối 5).
 Hãy đọc tài liệu PDF đính kèm ("${input.pdfTitle}").
 ${input.pageNote ? `Phạm vi / Ghi chú: ${input.pageNote}` : ''}
 
 Nhiệm vụ của bạn:
 1. Phân tích các dạng toán tư duy trong tài liệu PDF thuộc chủ đề **${topicMeta.nameVi} (${topicMeta.nameEn})** và điều chỉnh độ khó phù hợp với **${gradeLabel}**.
-2. Tạo ra **${count} câu hỏi TƯƠNG TỰ MỚI HOÀN TOÀN** (thay đổi số liệu, tên nhân vật, đồ vật minh họa nhưng giữ nguyên bản chất tư duy toán học của dạng toán trong sách TIMO).
+2. Tạo ra **${count} câu hỏi TƯƠNG TỰ MỚI HOÀN TOÀN** (thay đổi số liệu, tên nhân vật, đồ vật minh họa nhưng giữ nguyên bản chất tư duy toán học của dạng toán trong tài liệu tham khảo).
 3. Tuân thủ nghiêm ngặt quy tắc định dạng của **${levelMeta.nameVi}**:
    - ${levelInstruction}
    - Độ khó phù hợp chính xác với ${gradeLabel} và ${levelMeta.nameVi}.

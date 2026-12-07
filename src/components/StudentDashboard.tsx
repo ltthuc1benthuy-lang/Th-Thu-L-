@@ -182,7 +182,7 @@ export function StudentDashboard({
 
   const completedLessonIds = new Set(submissions.map((s) => s.lessonId));
 
-  // Progress per TIMO topic across student's selected grade
+  // Progress per Thinking Math topic across student's selected grade
   const topicStats = TOPIC_LIST.map((t) => {
     const gradeTopicLessons = lessons.filter(
       (l) => l.grade === selectedGrade && l.topic === t.id
@@ -203,7 +203,7 @@ export function StudentDashboard({
     <div className="min-h-screen bg-slate-50 flex flex-col">
       <TopBar
         navItems={[
-          { id: 'practice', label: 'Luyện tập TIMO' },
+          { id: 'practice', label: 'Luyện tập' },
           { id: 'pdfs', label: 'Tài liệu & Phiếu bài tập' },
           { id: 'history', label: 'Kết quả & Danh hiệu' },
         ]}
@@ -233,7 +233,7 @@ export function StudentDashboard({
 
             <div className="space-y-1.5">
               <p className="text-xs font-semibold text-sky-700">
-                Học sinh {formatGradeLabel(user.grade ?? 1)} · Lớp {user.className || 'TIMO'}
+                Học sinh {formatGradeLabel(user.grade ?? 1)} · Lớp {user.className || 'Tư duy'}
               </p>
               <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
                 Chào mừng, {user.fullName}
@@ -280,7 +280,7 @@ export function StudentDashboard({
         {loading ? (
           <div className="py-16 flex flex-col items-center justify-center gap-3 text-slate-500">
             <Loader2 className="w-7 h-7 animate-spin text-sky-600" />
-            <p className="text-sm">Đang tải chương trình học TIMO...</p>
+            <p className="text-sm">Đang tải chương trình học Toán tư duy...</p>
           </div>
         ) : activeTab === 'practice' ? (
           <div className="space-y-8">
@@ -404,7 +404,7 @@ export function StudentDashboard({
               </button>
             </section>
 
-            {/* Step 2: Grade (Mầm non & Khối 1-5) & Step 3: Topic (5 TIMO Topics) */}
+            {/* Step 2: Grade (Mầm non & Khối 1-5) & Step 3: Topic (5 Thinking Math Topics) */}
             <section className="space-y-4">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex flex-wrap items-center gap-2">
@@ -529,7 +529,7 @@ export function StudentDashboard({
             {/* Topic Progress Overview */}
             <section className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
               <h2 className="font-display text-base font-bold text-slate-900">
-                Tiến độ 5 chủ đề TIMO của {formatGradeLabel(selectedGrade)}
+                Tiến độ 5 chủ đề của {formatGradeLabel(selectedGrade)}
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                 {topicStats.map((t) => {
@@ -566,15 +566,15 @@ export function StudentDashboard({
           </div>
         ) : activeTab === 'pdfs' ? (
           <div className="space-y-8">
-            {/* Topic-based Downloadable Worksheets extracted/generated from TIMO books */}
+            {/* Topic-based Downloadable Worksheets extracted/generated from bundled PDFs */}
             <section className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h2 className="font-display text-xl font-bold text-slate-900">
-                    Xuất phiếu bài tập tương tự theo từng chủ đề TIMO
+                    Xuất phiếu bài tập tương tự theo từng chủ đề
                   </h2>
                   <p className="text-sm text-slate-600 mt-1">
-                    Trích xuất từ sách TIMO và tạo bài tập tương tự theo từng chủ đề để tải về (.doc) hoặc in PDF.
+                    Trích xuất từ tài liệu và tạo bài tập tương tự theo từng chủ đề để tải về (.doc) hoặc in PDF.
                   </p>
                 </div>
 
@@ -618,7 +618,7 @@ export function StudentDashboard({
                           {t.nameEn} · {formatGradeLabel(worksheetGrade)}
                         </p>
                         <p className="text-xs text-slate-600 leading-relaxed pt-1">
-                          Bộ câu hỏi luyện tập tương tự trích từ sách TIMO chuyên đề {t.nameVi}, kèm đáp án &amp; lời giải.
+                          Bộ câu hỏi luyện tập tương tự từ tài liệu chuyên đề {t.nameVi}, kèm đáp án &amp; lời giải.
                         </p>
                       </div>
 
@@ -645,7 +645,7 @@ export function StudentDashboard({
                             handleOpenTopicWorksheet(worksheetGrade, t.id, true)
                           }
                           className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                          title="Dùng AI trích từ sách TIMO tạo bộ bài tập tương tự mới"
+                          title="Dùng AI trích từ tài liệu PDF tạo bộ bài tập tương tự mới"
                         >
                           {loadingAi ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -661,12 +661,12 @@ export function StudentDashboard({
               </div>
             </section>
 
-            {/* Original TIMO PDF Books Library */}
+            {/* Original PDF Books Library */}
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h2 className="font-display text-xl font-bold text-slate-900">
-                    Kho tài liệu &amp; Bộ đề PDF gốc TIMO
+                    Kho tài liệu &amp; Bộ đề PDF gốc
                   </h2>
                   <p className="text-sm text-slate-600 mt-1">
                     Học sinh có thể mở xem lại tài liệu ôn luyện gốc của từng khối lớp bất cứ lúc nào.
@@ -693,7 +693,7 @@ export function StudentDashboard({
                   <div className="space-y-3">
                     {matchingPdfs.length === 0 && (
                       <p className="text-xs text-slate-500">
-                        Chưa có sách PDF riêng cho {formatGradeLabel(selectedGrade)} — hiển thị toàn bộ bộ sách TIMO (Khối 1–5) để tham khảo:
+                        Chưa có sách PDF riêng cho {formatGradeLabel(selectedGrade)} — hiển thị toàn bộ tài liệu (Khối 1–5) để tham khảo:
                       </p>
                     )}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -737,7 +737,7 @@ export function StudentDashboard({
           <div className="space-y-8">
             <section className="space-y-4">
               <h2 className="font-display text-lg font-bold text-slate-900">
-                Bộ sưu tập Danh hiệu TIMO ({user.badges.length}/{Object.keys(BADGE_CATALOG).length})
+                Bộ sưu tập Danh hiệu ({user.badges.length}/{Object.keys(BADGE_CATALOG).length})
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {Object.values(BADGE_CATALOG).map((badge) => {
@@ -790,7 +790,7 @@ export function StudentDashboard({
 
               {submissions.length === 0 ? (
                 <div className="p-10 text-center text-sm text-slate-500">
-                  Em chưa nộp bài luyện tập nào. Hãy chọn một bài ở mục Luyện tập TIMO nhé!
+                  Em chưa nộp bài luyện tập nào. Hãy chọn một bài ở mục Luyện tập nhé!
                 </div>
               ) : (
                 <div className="divide-y divide-slate-100">

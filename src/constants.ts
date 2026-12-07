@@ -74,7 +74,7 @@ export const LEVEL_CONFIG: Record<
     nameVi: 'Cấp độ 1 – Trung bình',
     nameEn: 'Level 1 – Standard',
     formatLabelVi: '100% Trắc nghiệm (A, B, C, D)',
-    formatRuleVi: 'Nhận biết và vận dụng cơ bản, giúp học sinh làm quen tư duy TIMO.',
+    formatRuleVi: 'Nhận biết và vận dụng cơ bản, giúp học sinh làm quen Toán tư duy.',
     descriptionVi: 'Câu hỏi nhận biết trực quan, thao tác 1–2 bước nhẹ nhàng.',
     mcqRatio: 1,
     essayRatio: 0,
@@ -104,7 +104,7 @@ export const LEVEL_CONFIG: Record<
     nameVi: 'Cấp độ 4 – Xuất sắc',
     nameEn: 'Level 4 – Olympiad',
     formatLabelVi: '100% Trắc nghiệm nâng cao',
-    formatRuleVi: 'Thử thách tư duy sâu theo chuẩn đề thi Olympic Toán quốc tế TIMO.',
+    formatRuleVi: 'Thử thách tư duy sâu theo chuẩn đề thi Olympic Toán tư duy.',
     descriptionVi: 'Câu hỏi phân loại cao, đòi hỏi tư duy sáng tạo và mẹo giải nhanh.',
     mcqRatio: 1,
     essayRatio: 0,
@@ -130,7 +130,7 @@ export const BADGE_CATALOG: Record<
 > = {
   first_step: {
     id: 'first_step',
-    nameVi: 'Khởi hành TIMO',
+    nameVi: 'Khởi hành Tư Duy',
     criteriaVi: 'Hoàn thành bài luyện tập đầu tiên',
   },
   perfect_score: {
@@ -153,9 +153,9 @@ export const BADGE_CATALOG: Record<
     nameVi: 'Cây Bút Tự Luận',
     criteriaVi: 'Hoàn thành bài luyện Cấp độ 3 – Giỏi',
   },
-  timo_champion: {
-    id: 'timo_champion',
-    nameVi: 'Huy Chương Vàng TIMO',
+  math_champion: {
+    id: 'math_champion',
+    nameVi: 'Huy Chương Vàng Tư Duy',
     criteriaVi: 'Đạt từ 80% trở lên ở Cấp độ 4 – Xuất sắc',
   },
 };

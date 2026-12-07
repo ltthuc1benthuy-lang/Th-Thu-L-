@@ -70,184 +70,17 @@ export function toPublicUser(user: ServerUserRecord): PublicUser {
     className: user.className,
     stars: user.stars,
     badges: user.badges,
-    isDemo: user.isDemo,
     createdAt: user.createdAt,
   };
 }
 
 function buildInitialState(): DatabaseState {
-  const now = new Date().toISOString();
-  const demoSecret = crypto.randomBytes(24).toString('hex');
-
-  const users: ServerUserRecord[] = [
-    {
-      id: 'teacher-demo',
-      username: 'giaovien',
-      fullName: 'Cô Minh Anh',
-      role: 'teacher',
-      passwordHash: hashPassword(demoSecret),
-      stars: 0,
-      badges: [],
-      isDemo: true,
-      createdAt: now,
-    },
-    {
-      id: 'student-demo-0',
-      username: 'hs_mamnon',
-      fullName: 'Bé Bông',
-      role: 'student',
-      grade: 0,
-      className: 'Lá 1',
-      passwordHash: hashPassword('123456'),
-      stars: 18,
-      badges: ['first_step'],
-      isDemo: true,
-      createdAt: now,
-    },
-    {
-      id: 'student-demo-1',
-      username: 'hs_khoi1',
-      fullName: 'Bé An Nhiên',
-      role: 'student',
-      grade: 1,
-      className: '1A',
-      passwordHash: hashPassword('123456'),
-      stars: 28,
-      badges: ['first_step', 'logic_explorer'],
-      isDemo: true,
-      createdAt: now,
-    },
-    {
-      id: 'student-demo-2',
-      username: 'hs_khoi2',
-      fullName: 'Lê Gia Huy',
-      role: 'student',
-      grade: 2,
-      className: '2A',
-      passwordHash: hashPassword('123456'),
-      stars: 20,
-      badges: ['first_step'],
-      isDemo: true,
-      createdAt: now,
-    },
-    {
-      id: 'student-demo-3',
-      username: 'hs_khoi3',
-      fullName: 'Nguyễn Minh Khôi',
-      role: 'student',
-      grade: 3,
-      className: '3B',
-      passwordHash: hashPassword('123456'),
-      stars: 42,
-      badges: ['first_step', 'level3_writer', 'geometry_star'],
-      isDemo: true,
-      createdAt: now,
-    },
-    {
-      id: 'student-demo-4',
-      username: 'hs_khoi4',
-      fullName: 'Phạm Khánh Linh',
-      role: 'student',
-      grade: 4,
-      className: '4A',
-      passwordHash: hashPassword('123456'),
-      stars: 30,
-      badges: ['first_step'],
-      isDemo: true,
-      createdAt: now,
-    },
-    {
-      id: 'student-demo-5',
-      username: 'hs_khoi5',
-      fullName: 'Trần Bảo Ngọc',
-      role: 'student',
-      grade: 5,
-      className: '5A',
-      passwordHash: hashPassword('123456'),
-      stars: 55,
-      badges: ['first_step', 'perfect_score', 'timo_champion'],
-      isDemo: true,
-      createdAt: now,
-    },
-  ];
-
-  const pdfs: PdfDocument[] = buildBundledPdfs();
-  const lessons: Lesson[] = buildSeedLessons();
-
-  const submissions: AttemptSubmission[] = [
-    {
-      id: 'sub-seed-1',
-      studentId: 'student-demo-1',
-      studentName: 'Bé An Nhiên',
-      studentUsername: 'hs_khoi1',
-      grade: 1,
-      className: '1A',
-      lessonId: 'lesson-g1-l1-logic',
-      lessonTitleVi: 'Khối 1 · Cấp độ 1: Tư duy logic & Quy luật cơ bản',
-      lessonTitleEn: 'Grade 1 · Level 1: Basic Logic & Patterns',
-      topic: 'logic',
-      level: 1,
-      languageUsed: 'bilingual',
-      durationSeconds: 185,
-      submittedAt: new Date(Date.now() - 86400000).toISOString(),
-      score: 100,
-      correctCount: 4,
-      totalCount: 4,
-      starsFromQuestions: 8,
-      bonusPerfectStars: 10,
-      starsEarned: 18,
-      answers: [
-        { questionId: 'q-g1-l1-1', questionType: 'mcq', selectedOption: 'B', isCorrect: true },
-        { questionId: 'q-g1-l1-2', questionType: 'mcq', selectedOption: 'B', isCorrect: true },
-        { questionId: 'q-g1-l1-3', questionType: 'mcq', selectedOption: 'B', isCorrect: true },
-        { questionId: 'q-g1-l1-4', questionType: 'mcq', selectedOption: 'B', isCorrect: true },
-      ],
-    },
-    {
-      id: 'sub-seed-2',
-      studentId: 'student-demo-3',
-      studentName: 'Nguyễn Minh Khôi',
-      studentUsername: 'hs_khoi3',
-      grade: 3,
-      className: '3B',
-      lessonId: 'lesson-g3-l3-geom',
-      lessonTitleVi: 'Khối 3 · Cấp độ 3: Hình học & Chu vi (50% TN / 50% TL)',
-      lessonTitleEn: 'Grade 3 · Level 3: Perimeter & Geometry Essay',
-      topic: 'geometry',
-      level: 3,
-      languageUsed: 'bilingual',
-      durationSeconds: 312,
-      submittedAt: new Date(Date.now() - 43200000).toISOString(),
-      score: 100,
-      correctCount: 4,
-      totalCount: 4,
-      starsFromQuestions: 8,
-      bonusPerfectStars: 10,
-      starsEarned: 18,
-      answers: [
-        { questionId: 'q-g3-l3-1', questionType: 'mcq', selectedOption: 'C', isCorrect: true },
-        { questionId: 'q-g3-l3-2', questionType: 'mcq', selectedOption: 'B', isCorrect: true },
-        {
-          questionId: 'q-g3-l3-3',
-          questionType: 'essay',
-          shortAnswer: '64',
-          essayWork: 'Cạnh hình vuông = 32 : 4 = 8 (m). Diện tích = 8 × 8 = 64 (m²).',
-          isCorrect: true,
-          teacherComment: 'Trình bày rõ ràng, tính toán rất chính xác!',
-          teacherReviewedAt: new Date(Date.now() - 21600000).toISOString(),
-        },
-        {
-          questionId: 'q-g3-l3-4',
-          questionType: 'essay',
-          shortAnswer: '16',
-          essayWork: 'Hình vuông cạnh 4 cm gồm 4 hàng, mỗi hàng 4 ô nên cần 4 × 4 = 16 hình.',
-          isCorrect: true,
-        },
-      ],
-    },
-  ];
-
-  return { users, pdfs, lessons, submissions };
+  return {
+    users: [],
+    pdfs: buildBundledPdfs(),
+    lessons: buildSeedLessons(),
+    submissions: [],
+  };
 }
 
 let cachedState: DatabaseState | null = null;
@@ -260,29 +93,110 @@ export function loadDatabase(): DatabaseState {
   if (fs.existsSync(DB_FILE)) {
     try {
       const raw = fs.readFileSync(DB_FILE, 'utf-8');
-      const parsed = JSON.parse(raw) as DatabaseState;
+      const parsed = JSON.parse(raw) as Omit<DatabaseState, 'users'> & {
+        users: Array<ServerUserRecord & { isDemo?: boolean }>;
+      };
       if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.lessons)) {
         let changed = false;
+
+        // Remove any legacy demo accounts & seeded demo submissions
+        const removedDemoIds = new Set(
+          parsed.users
+            .filter(
+              (u) =>
+                u.isDemo === true ||
+                u.id === 'teacher-demo' ||
+                u.id.startsWith('student-demo-')
+            )
+            .map((u) => u.id)
+        );
+        if (removedDemoIds.size > 0) {
+          parsed.users = parsed.users.filter((u) => !removedDemoIds.has(u.id));
+          changed = true;
+        }
+        parsed.users = parsed.users.map((u) => {
+          if ('isDemo' in u) {
+            delete u.isDemo;
+            changed = true;
+          }
+          if (u.badges?.includes('timo_champion')) {
+            u.badges = u.badges.map((b) =>
+              b === 'timo_champion' ? 'math_champion' : b
+            );
+            changed = true;
+          }
+          return u;
+        });
+
+        if (Array.isArray(parsed.submissions)) {
+          const nextSubs = parsed.submissions.filter(
+            (s) =>
+              !removedDemoIds.has(s.studentId) &&
+              s.id !== 'sub-seed-1' &&
+              s.id !== 'sub-seed-2'
+          );
+          if (nextSubs.length !== parsed.submissions.length) {
+            parsed.submissions = nextSubs;
+            changed = true;
+          }
+        } else {
+          parsed.submissions = [];
+          changed = true;
+        }
+
+        // Migrate bundled PDFs & remove old TIMO titles/IDs
         const bundled = buildBundledPdfs();
+        parsed.pdfs = parsed.pdfs.filter((p) => !p.id.startsWith('pdf-timo-'));
         for (const item of bundled) {
-          if (!parsed.pdfs.some((p) => p.id === item.id)) {
+          const existingIdx = parsed.pdfs.findIndex((p) => p.id === item.id);
+          if (existingIdx === -1) {
             parsed.pdfs.push(item);
             changed = true;
-          }
-        }
-        const freshSeed = buildInitialState();
-        for (const seedUser of freshSeed.users) {
-          if (!parsed.users.some((u) => u.id === seedUser.id)) {
-            parsed.users.push(seedUser);
+          } else if (
+            parsed.pdfs[existingIdx].title !== item.title ||
+            parsed.pdfs[existingIdx].fileName !== item.fileName
+          ) {
+            parsed.pdfs[existingIdx] = {
+              ...parsed.pdfs[existingIdx],
+              title: item.title,
+              fileName: item.fileName,
+              uploadedBy: 'system',
+            };
             changed = true;
           }
         }
+
+        // Sync seed lessons metadata without overwriting teacher-created lessons
+        const freshSeed = buildInitialState();
+        const seedById = new Map(freshSeed.lessons.map((l) => [l.id, l]));
+        parsed.lessons = parsed.lessons.map((l) => {
+          const seedVersion = seedById.get(l.id);
+          if (
+            seedVersion &&
+            (l.titleVi !== seedVersion.titleVi ||
+              l.sourcePdfId !== seedVersion.sourcePdfId ||
+              l.createdBy === 'teacher-demo')
+          ) {
+            changed = true;
+            return {
+              ...l,
+              titleVi: seedVersion.titleVi,
+              titleEn: seedVersion.titleEn,
+              descriptionVi: seedVersion.descriptionVi,
+              descriptionEn: seedVersion.descriptionEn,
+              sourcePdfId: seedVersion.sourcePdfId,
+              createdBy: 'system',
+            };
+          }
+          return l;
+        });
         for (const seedLesson of freshSeed.lessons) {
           if (!parsed.lessons.some((l) => l.id === seedLesson.id)) {
             parsed.lessons.push(seedLesson);
             changed = true;
           }
         }
+
         if (changed) {
           saveDatabase(parsed);
         }

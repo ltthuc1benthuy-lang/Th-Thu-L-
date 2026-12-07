@@ -293,7 +293,7 @@ async function startServer() {
 
   app.get('/api/auth/teacher-setup-status', (_req: Request, res: Response) => {
     const db = loadDatabase();
-    const hasMainAdmin = db.users.some((u) => u.role === 'teacher' && !u.isDemo);
+    const hasMainAdmin = db.users.some((u) => u.role === 'teacher');
     res.json({
       canSetupMainAdmin: !hasMainAdmin,
       hasMainAdmin,
@@ -321,7 +321,7 @@ async function startServer() {
     }
 
     const db = loadDatabase();
-    const hasMainAdmin = db.users.some((u) => u.role === 'teacher' && !u.isDemo);
+    const hasMainAdmin = db.users.some((u) => u.role === 'teacher');
 
     if (hasMainAdmin) {
       res.status(403).json({
@@ -344,7 +344,6 @@ async function startServer() {
       passwordHash: hashPassword(password),
       stars: 0,
       badges: [],
-      isDemo: false,
       createdAt: new Date().toISOString(),
     };
 
@@ -361,52 +360,6 @@ async function startServer() {
       token,
       user: toPublicUser(mainAdmin),
       recommendation: null,
-    });
-  });
-
-  app.post('/api/auth/demo', (req: Request, res: Response) => {
-    const role = req.body?.role === 'teacher' ? 'teacher' : 'student';
-    const gradeNum = Number(req.body?.grade ?? 1);
-    const grade = VALID_GRADES.has(gradeNum) ? (gradeNum as Grade) : 1;
-
-    const db = loadDatabase();
-    if (role === 'teacher') {
-      const hasMainAdmin = db.users.some((u) => u.role === 'teacher' && !u.isDemo);
-      if (hasMainAdmin) {
-        res.status(403).json({
-          error:
-            'Hệ thống đã kích hoạt tài khoản Giáo viên quản trị chính duy nhất. Vui lòng đăng nhập bằng tài khoản quản trị.',
-        });
-        return;
-      }
-    }
-
-    const user =
-      role === 'teacher'
-        ? db.users.find((u) => u.role === 'teacher' && u.isDemo)
-        : db.users.find((u) => u.role === 'student' && u.grade === grade && u.isDemo) ??
-          db.users.find((u) => u.role === 'student');
-
-    if (!user) {
-      res.status(404).json({ error: 'Không tìm thấy tài khoản demo.' });
-      return;
-    }
-
-    const token = signToken({
-      uid: user.id,
-      role: user.role,
-      exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
-    });
-
-    const recommendation =
-      user.role === 'student'
-        ? computeAdaptiveRecommendation(user.id, db.submissions)
-        : null;
-
-    res.json({
-      token,
-      user: toPublicUser(user),
-      recommendation,
     });
   });
 
@@ -429,10 +382,6 @@ async function startServer() {
     const admin = db.users.find((u) => u.id === req.authUser!.id && u.role === 'teacher');
     if (!admin) {
       res.status(404).json({ error: 'Không tìm thấy tài khoản quản trị.' });
-      return;
-    }
-    if (admin.isDemo) {
-      res.status(400).json({ error: 'Không thể chỉnh sửa tài khoản Demo. Vui lòng thiết lập tài khoản Quản trị chính.' });
       return;
     }
 
@@ -511,7 +460,6 @@ async function startServer() {
       passwordHash: hashPassword(password),
       stars: 0,
       badges: [],
-      isDemo: false,
       createdAt: new Date().toISOString(),
     };
 
@@ -608,7 +556,7 @@ async function startServer() {
 
     const csvContent = '\uFEFF' + [headers.map(escapeCsvCell).join(','), ...rows].join('\r\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="danh_sach_hoc_sinh_timo.csv"');
+    res.setHeader('Content-Disposition', 'attachment; filename="danh_sach_hoc_sinh.csv"');
     res.send(csvContent);
   });
 
@@ -620,7 +568,7 @@ async function startServer() {
 
   app.post('/api/pdfs', requireTeacher, (req: AuthedRequest, res: Response) => {
     const title = String(req.body?.title ?? '').trim();
-    const fileName = String(req.body?.fileName ?? 'tai_lieu_timo.pdf').trim();
+    const fileName = String(req.body?.fileName ?? 'tai_lieu_toan_tu_duy.pdf').trim();
     const gradeNum = Number(req.body?.grade ?? 1);
     const topicRaw = String(req.body?.topic ?? 'all');
     const levelNum = Number(req.body?.level ?? 0);
@@ -773,7 +721,7 @@ async function startServer() {
     }
   );
 
-  // ================= TOPIC WORKSHEETS FROM TIMO BOOKS =================
+  // ================= TOPIC WORKSHEETS FROM THINKING MATH BOOKS =================
   app.post(
     '/api/materials/topic-worksheet',
     requireAuth,
@@ -801,7 +749,7 @@ async function startServer() {
         if (useAi && sourcePdf) {
           const pdfPath = resolvePdfFilePath(sourcePdf);
           if (!pdfPath) {
-            res.status(404).json({ error: 'Không tìm thấy tệp sách TIMO PDF nguồn.' });
+            res.status(404).json({ error: 'Không tìm thấy tệp tài liệu PDF nguồn.' });
             return;
           }
           const draft = await generateQuestionsFromPdf({
@@ -811,7 +759,7 @@ async function startServer() {
             topic,
             level: grade === 0 ? 1 : 2,
             questionCount: count,
-            pageNote: `Trích xuất và tạo ${count} bài tập tương tự chuyên sâu cho chủ đề này từ sách TIMO.`,
+            pageNote: `Trích xuất và tạo ${count} bài tập tương tự chuyên sâu cho chủ đề này từ tài liệu tham khảo.`,
           });
           res.json({
             worksheet: {
@@ -827,7 +775,7 @@ async function startServer() {
           return;
         }
 
-        // Instant extraction from curated TIMO bank for this Grade & Topic
+        // Instant extraction from curated bank for this Grade & Topic
         const exactQuestions = db.lessons
           .filter((l) => l.published && l.grade === grade && l.topic === topic)
           .flatMap((l) => l.questions);
@@ -853,12 +801,12 @@ async function startServer() {
           worksheet: {
             grade,
             topic,
-            sourcePdfTitle: sourcePdf?.title ?? 'Bộ đề ôn luyện TIMO',
+            sourcePdfTitle: sourcePdf?.title ?? 'Bộ đề ôn luyện Toán tư duy',
             generatedByAi: false,
-            titleVi: `Phiếu bài tập tương tự TIMO · ${
+            titleVi: `Phiếu bài tập tương tự Toán tư duy · ${
               grade === 0 ? 'Mầm non' : `Khối ${grade}`
             }`,
-            titleEn: `TIMO Topic Practice Worksheet · ${
+            titleEn: `Thinking Math Topic Practice Worksheet · ${
               grade === 0 ? 'Preschool' : `Grade ${grade}`
             }`,
             questions: fallbackQuestions,
@@ -1135,7 +1083,7 @@ async function startServer() {
       if (lesson.topic === 'logic' && score >= 80) badgeSet.add('logic_explorer');
       if (lesson.topic === 'geometry' && score >= 80) badgeSet.add('geometry_star');
       if (lesson.level === 3) badgeSet.add('level3_writer');
-      if (lesson.level === 4 && score >= 80) badgeSet.add('timo_champion');
+      if (lesson.level === 4 && score >= 80) badgeSet.add('math_champion');
       user.badges = Array.from(badgeSet);
     }
 

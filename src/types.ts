@@ -80,7 +80,6 @@ export interface PublicUser {
   className?: string;
   stars: number;
   badges: string[];
-  isDemo?: boolean;
   createdAt: string;
 }
 
