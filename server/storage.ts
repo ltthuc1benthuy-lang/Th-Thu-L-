@@ -166,35 +166,29 @@ export function loadDatabase(): DatabaseState {
           }
         }
 
-        // Sync seed lessons metadata without overwriting teacher-created lessons
+        // Sync system seed lessons to 10-question subType curriculum without overwriting teacher-created lessons
         const freshSeed = buildInitialState();
         const seedById = new Map(freshSeed.lessons.map((l) => [l.id, l]));
-        parsed.lessons = parsed.lessons.map((l) => {
-          const seedVersion = seedById.get(l.id);
-          if (
-            seedVersion &&
-            (l.titleVi !== seedVersion.titleVi ||
-              l.sourcePdfId !== seedVersion.sourcePdfId ||
-              l.createdBy === 'teacher-demo')
-          ) {
-            changed = true;
-            return {
-              ...l,
-              titleVi: seedVersion.titleVi,
-              titleEn: seedVersion.titleEn,
-              descriptionVi: seedVersion.descriptionVi,
-              descriptionEn: seedVersion.descriptionEn,
-              sourcePdfId: seedVersion.sourcePdfId,
-              createdBy: 'system',
-            };
-          }
-          return l;
-        });
-        for (const seedLesson of freshSeed.lessons) {
-          if (!parsed.lessons.some((l) => l.id === seedLesson.id)) {
-            parsed.lessons.push(seedLesson);
-            changed = true;
-          }
+        const customLessons = parsed.lessons.filter(
+          (l) => l.createdBy !== 'system' && l.createdBy !== 'teacher-demo'
+        );
+        const oldSystemLessons = parsed.lessons.filter(
+          (l) => l.createdBy === 'system' || l.createdBy === 'teacher-demo'
+        );
+        const needsSeedUpgrade =
+          oldSystemLessons.length !== freshSeed.lessons.length ||
+          oldSystemLessons.some((l) => {
+            const target = seedById.get(l.id);
+            return (
+              !target ||
+              l.questions.length !== target.questions.length ||
+              l.subType !== target.subType ||
+              l.titleVi !== target.titleVi
+            );
+          });
+        if (needsSeedUpgrade) {
+          parsed.lessons = [...freshSeed.lessons, ...customLessons];
+          changed = true;
         }
 
         if (changed) {

@@ -226,34 +226,28 @@ function loadLocalDb(): LocalDbState {
           }
         }
 
-        // Sync seed lessons metadata
+        // Sync system seed lessons to 10-question subType curriculum while preserving teacher-created lessons
         const seedById = new Map(fresh.lessons.map((l) => [l.id, l]));
-        parsed.lessons = parsed.lessons.map((l) => {
-          const seedVersion = seedById.get(l.id);
-          if (
-            seedVersion &&
-            (l.titleVi !== seedVersion.titleVi ||
-              l.sourcePdfId !== seedVersion.sourcePdfId ||
-              l.createdBy === 'teacher-demo')
-          ) {
-            changed = true;
-            return {
-              ...l,
-              titleVi: seedVersion.titleVi,
-              titleEn: seedVersion.titleEn,
-              descriptionVi: seedVersion.descriptionVi,
-              descriptionEn: seedVersion.descriptionEn,
-              sourcePdfId: seedVersion.sourcePdfId,
-              createdBy: 'system',
-            };
-          }
-          return l;
-        });
-        for (const seedLesson of fresh.lessons) {
-          if (!parsed.lessons.some((l) => l.id === seedLesson.id)) {
-            parsed.lessons.push(seedLesson);
-            changed = true;
-          }
+        const customLessons = parsed.lessons.filter(
+          (l) => l.createdBy !== 'system' && l.createdBy !== 'teacher-demo'
+        );
+        const oldSystemLessons = parsed.lessons.filter(
+          (l) => l.createdBy === 'system' || l.createdBy === 'teacher-demo'
+        );
+        const needsSeedUpgrade =
+          oldSystemLessons.length !== fresh.lessons.length ||
+          oldSystemLessons.some((l) => {
+            const target = seedById.get(l.id);
+            return (
+              !target ||
+              l.questions.length !== target.questions.length ||
+              l.subType !== target.subType ||
+              l.titleVi !== target.titleVi
+            );
+          });
+        if (needsSeedUpgrade) {
+          parsed.lessons = [...fresh.lessons, ...customLessons];
+          changed = true;
         }
 
         if (changed) saveLocalDb(parsed);
@@ -527,6 +521,7 @@ export function localCreateLesson(
     descriptionEn: string;
     grade: Grade;
     topic: TopicId;
+    subType?: string;
     level: CompetencyLevel;
     defaultLanguage: LanguageMode;
     sourcePdfId?: string;
@@ -550,6 +545,7 @@ export function localCreateLesson(
     descriptionEn: payload.descriptionEn.trim(),
     grade: payload.grade,
     topic: payload.topic,
+    subType: payload.subType?.trim() || undefined,
     level: payload.level,
     defaultLanguage: payload.defaultLanguage,
     sourcePdfId: payload.sourcePdfId,
@@ -715,9 +711,10 @@ export function localFetchTopicWorksheet(
             .flatMap((l) => l.questions),
         ];
 
+  const targetCount = payload.count ?? 10;
   const questions = payload.useAi
-    ? [...pool].sort(() => Math.random() - 0.5).slice(0, payload.count ?? 5)
-    : pool;
+    ? [...pool].sort(() => Math.random() - 0.5).slice(0, targetCount)
+    : pool.slice(0, targetCount);
 
   const gradeText = payload.grade === 0 ? 'Mầm non' : `Khối ${payload.grade}`;
   const gradeEn = payload.grade === 0 ? 'Preschool' : `Grade ${payload.grade}`;
@@ -1024,6 +1021,7 @@ export function localSubmitPracticeAttempt(
     const badgeSet = new Set<string>(user.badges);
     badgeSet.add('first_step');
     if (score === 100) badgeSet.add('perfect_score');
+    if (lesson.topic === 'calculations' && score >= 80) badgeSet.add('calculations_master');
     if (lesson.topic === 'logic' && score >= 80) badgeSet.add('logic_explorer');
     if (lesson.topic === 'geometry' && score >= 80) badgeSet.add('geometry_star');
     if (lesson.level === 3) badgeSet.add('level3_writer');

@@ -125,7 +125,7 @@ export function TeacherDashboard({
   const [aiGrade, setAiGrade] = useState<Grade>(1);
   const [aiTopic, setAiTopic] = useState<TopicId>('logic');
   const [aiLevel, setAiLevel] = useState<CompetencyLevel>(1);
-  const [aiCount, setAiCount] = useState(4);
+  const [aiCount, setAiCount] = useState(10);
   const [aiPageNote, setAiPageNote] = useState('');
   const [generatingAi, setGeneratingAi] = useState(false);
 
@@ -1044,7 +1044,7 @@ export function TeacherDashboard({
                         <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
                           {formatGradeLabel(pdf.grade)} ·{' '}
                           {pdf.topic === 'all'
-                            ? 'Tổng hợp 5 chủ đề'
+                            ? 'Tổng hợp 6 chủ đề'
                             : getTopicMeta(pdf.topic).nameVi}{' '}
                           · {(pdf.fileSizeBytes / (1024 * 1024)).toFixed(1)} MB
                         </p>
@@ -1133,7 +1133,7 @@ export function TeacherDashboard({
                   }
                   className="px-3 py-2 text-xs font-medium border border-slate-200 rounded-xl bg-white"
                 >
-                  <option value="all">Tất cả 5 chủ đề</option>
+                  <option value="all">Tất cả 6 chủ đề</option>
                   {TOPIC_LIST.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.nameVi}
@@ -1176,6 +1176,11 @@ export function TeacherDashboard({
                         <h3 className="font-display text-base font-bold text-slate-900">
                           {lesson.titleVi}
                         </h3>
+                        {lesson.subType && (
+                          <p className="text-xs font-semibold text-sky-700">
+                            Dạng: {lesson.subType}
+                          </p>
+                        )}
                         <p className="text-xs text-slate-600 line-clamp-2">
                           {lesson.descriptionVi}
                         </p>
@@ -1213,6 +1218,7 @@ export function TeacherDashboard({
                                 descriptionEn: lesson.descriptionEn,
                                 grade: lesson.grade,
                                 topic: lesson.topic,
+                                subType: lesson.subType,
                                 level: lesson.level,
                                 defaultLanguage: lesson.defaultLanguage,
                                 sourcePdfId: lesson.sourcePdfId,

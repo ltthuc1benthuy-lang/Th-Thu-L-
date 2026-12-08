@@ -112,7 +112,7 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
                 Toán tư duy tiểu học
               </h1>
               <p className="text-base text-slate-600 max-w-2xl leading-relaxed">
-                Chương trình Toán tư duy phân tầng 4 cấp độ năng lực dành cho trẻ Mầm non và học sinh Khối 1 đến Khối 5 qua 5 chủ đề: Tư duy logic, Số học, Lý thuyết số, Hình học và Tổ hợp.
+                Chương trình Toán tư duy phân tầng 4 cấp độ năng lực dành cho trẻ Mầm non và học sinh Khối 1 đến Khối 5 qua 6 chủ đề: Phép tính (+ − × ÷), Tư duy logic, Số học, Lý thuyết số, Hình học và Tổ hợp.
               </p>
             </div>
 

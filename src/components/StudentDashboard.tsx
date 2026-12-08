@@ -65,7 +65,7 @@ export function StudentDashboard({
     useState<AdaptiveRecommendation | null>(initialRecommendation);
   const [activeTab, setActiveTab] = useState<StudentTab>('practice');
 
-  // Curriculum Priority: Level (4) -> Grade (1-5) -> Topic (5)
+  // Curriculum Priority: Level (4) -> Grade (0..5) -> Topic (6) -> SubType
   const [selectedLevel, setSelectedLevel] = useState<CompetencyLevel>(
     initialRecommendation?.recommendedLevel ?? 1
   );
@@ -73,6 +73,7 @@ export function StudentDashboard({
     initialUser.grade ?? 1
   );
   const [selectedTopic, setSelectedTopic] = useState<TopicId | 'all'>('all');
+  const [selectedSubType, setSelectedSubType] = useState<string>('all');
 
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [pdfs, setPdfs] = useState<PdfDocument[]>([]);
@@ -110,7 +111,7 @@ export function StudentDashboard({
         grade,
         topic,
         useAi,
-        count: 5,
+        count: 10,
       });
       setActiveWorksheet(ws);
     } catch (err: unknown) {
@@ -173,10 +174,23 @@ export function StudentDashboard({
     );
   }
 
-  const filteredLessons = lessons.filter((l) => {
+  const topicMatchedLessons = lessons.filter((l) => {
     if (l.level !== selectedLevel) return false;
     if (l.grade !== selectedGrade) return false;
     if (selectedTopic !== 'all' && l.topic !== selectedTopic) return false;
+    return true;
+  });
+
+  const availableSubTypes = Array.from(
+    new Set(
+      topicMatchedLessons
+        .map((l) => l.subType)
+        .filter((s): s is string => Boolean(s && s.trim()))
+    )
+  );
+
+  const filteredLessons = topicMatchedLessons.filter((l) => {
+    if (selectedSubType !== 'all' && l.subType !== selectedSubType) return false;
     return true;
   });
 
@@ -310,7 +324,10 @@ export function StudentDashboard({
                     <button
                       key={lvl}
                       type="button"
-                      onClick={() => setSelectedLevel(lvl)}
+                      onClick={() => {
+                        setSelectedLevel(lvl);
+                        setSelectedSubType('all');
+                      }}
                       className={`text-left p-5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between gap-3 ${
                         active
                           ? 'bg-sky-600 text-white border-sky-600 shadow-sm'
@@ -432,7 +449,10 @@ export function StudentDashboard({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setSelectedTopic('all')}
+                    onClick={() => {
+                      setSelectedTopic('all');
+                      setSelectedSubType('all');
+                    }}
                     className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
                       selectedTopic === 'all'
                         ? 'bg-slate-900 text-white border-slate-900'
@@ -445,7 +465,10 @@ export function StudentDashboard({
                     <button
                       key={t.id}
                       type="button"
-                      onClick={() => setSelectedTopic(t.id)}
+                      onClick={() => {
+                        setSelectedTopic(t.id);
+                        setSelectedSubType('all');
+                      }}
                       className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
                         selectedTopic === t.id
                           ? 'bg-slate-900 text-white border-slate-900'
@@ -457,6 +480,39 @@ export function StudentDashboard({
                   ))}
                 </div>
               </div>
+
+              {availableSubTypes.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <span className="text-xs font-semibold text-slate-600">
+                    3. Chọn dạng bài tập (10 câu/dạng):
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSubType('all')}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                      selectedSubType === 'all'
+                        ? 'bg-sky-600 text-white border-sky-600'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    Tất cả các dạng ({topicMatchedLessons.length})
+                  </button>
+                  {availableSubTypes.map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setSelectedSubType(st)}
+                      className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                        selectedSubType === st
+                          ? 'bg-sky-600 text-white border-sky-600'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {/* Lessons List */}
               {filteredLessons.length === 0 ? (
@@ -497,6 +553,11 @@ export function StudentDashboard({
                           <h3 className="font-display text-lg font-bold text-slate-900">
                             {lesson.titleVi}
                           </h3>
+                          {lesson.subType && (
+                            <p className="text-xs font-semibold text-sky-700">
+                              Dạng toán: {lesson.subType}
+                            </p>
+                          )}
                           <p className="text-sm text-slate-600">
                             {lesson.descriptionVi}
                           </p>
@@ -529,9 +590,9 @@ export function StudentDashboard({
             {/* Topic Progress Overview */}
             <section className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
               <h2 className="font-display text-base font-bold text-slate-900">
-                Tiến độ 5 chủ đề của {formatGradeLabel(selectedGrade)}
+                Tiến độ 6 chủ đề của {formatGradeLabel(selectedGrade)}
               </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
                 {topicStats.map((t) => {
                   const pct =
                     t.total > 0 ? Math.round((t.done / t.total) * 100) : 0;
@@ -706,7 +767,7 @@ export function StudentDashboard({
                             <p className="text-xs font-medium text-slate-500">
                               {formatGradeLabel(pdf.grade)} ·{' '}
                               {pdf.topic === 'all'
-                                ? 'Tổng hợp 5 chủ đề'
+                                ? 'Tổng hợp 6 chủ đề'
                                 : getTopicMeta(pdf.topic).nameVi}
                             </p>
                             <h3 className="font-display text-base font-bold text-slate-900 mt-1 truncate">

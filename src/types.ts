@@ -5,6 +5,7 @@ export type Grade = 0 | 1 | 2 | 3 | 4 | 5;
 export type CompetencyLevel = 1 | 2 | 3 | 4;
 
 export type TopicId =
+  | 'calculations'
   | 'logic'
   | 'arithmetic'
   | 'number_theory'
@@ -47,6 +48,7 @@ export interface Lesson {
   descriptionEn: string;
   grade: Grade;
   topic: TopicId;
+  subType?: string;
   level: CompetencyLevel;
   defaultLanguage: LanguageMode;
   sourcePdfId?: string;

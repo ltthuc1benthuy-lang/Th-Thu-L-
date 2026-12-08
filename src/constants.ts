@@ -20,6 +20,13 @@ export const TOPIC_LIST: readonly {
   accentHex: string;
 }[] = [
   {
+    id: 'calculations',
+    nameVi: 'Phép tính (+ − × ÷)',
+    nameEn: 'Arithmetic Operations',
+    shortDescVi: 'Cộng, trừ, nhân, chia và biểu thức trộn 4 phép tính theo từng khối lớp',
+    accentHex: '#4F46E5',
+  },
+  {
     id: 'logic',
     nameVi: 'Tư duy logic',
     nameEn: 'Logical Thinking',
@@ -30,14 +37,14 @@ export const TOPIC_LIST: readonly {
     id: 'arithmetic',
     nameVi: 'Số học',
     nameEn: 'Arithmetic',
-    shortDescVi: 'Tính nhanh, phép tính thông minh, điền số còn thiếu',
+    shortDescVi: 'Tính nhanh, dãy số có quy luật, bài toán lời văn tư duy',
     accentHex: '#059669',
   },
   {
     id: 'number_theory',
     nameVi: 'Lý thuyết số',
     nameEn: 'Number Theory',
-    shortDescVi: 'Tính chẵn lẻ, chia hết, chữ số tận cùng, số nguyên tố',
+    shortDescVi: 'Tính chẵn lẻ, chia hết, chữ số tận cùng, ước bội & số dư',
     accentHex: '#D97706',
   },
   {
@@ -55,6 +62,49 @@ export const TOPIC_LIST: readonly {
     accentHex: '#B45309',
   },
 ] as const;
+
+export const TOPIC_SUBTYPES: Record<TopicId, readonly string[]> = {
+  calculations: [
+    'Phép cộng',
+    'Phép trừ',
+    'Phép nhân',
+    'Phép chia',
+    'Trộn 4 phép tính (+ − × ÷) & Tìm X',
+    'Toán lời văn phối hợp (+ − × ÷)',
+    'Biểu thức hỗn hợp (+ − × ÷) & Điền dấu',
+    'Tính ngược & Khôi phục phép tính (+ − × ÷)',
+  ],
+  logic: [
+    'Quy luật hình & Dãy logic',
+    'Cân thăng bằng & Suy luận vị trí',
+    'Suy luận mệnh đề & Thời gian',
+    'Suy luận loại trừ & Lập bảng',
+  ],
+  arithmetic: [
+    'Tính nhanh & Ghép cặp thông minh',
+    'Dãy số có quy luật & Tìm số còn thiếu',
+    'Toán có lời văn & Tổng – Hiệu',
+    'Biểu thức chữ & Tìm X tư duy',
+  ],
+  number_theory: [
+    'Tính chẵn lẻ & Cấu tạo số',
+    'Dấu hiệu chia hết & Phép chia có dư',
+    'Chữ số tận cùng & Lũy thừa quy luật',
+    'Ước – Bội & Phân tích thừa số',
+  ],
+  geometry: [
+    'Đếm hình & Nhận diện đối xứng',
+    'Chu vi & Diện tích hình phẳng',
+    'Hình khối lập phương & Tưởng tượng không gian',
+    'Cắt ghép & Tỷ số diện tích',
+  ],
+  combinatorics: [
+    'Liệt kê số & Ghép cặp chọn lựa',
+    'Đếm đường đi & Nguyên lý cộng – nhân',
+    'Nguyên lý chuồng bồ câu (Dirichlet)',
+    'Bắt tay, Thi đấu & Xác suất sơ cấp',
+  ],
+};
 
 export const LEVEL_CONFIG: Record<
   CompetencyLevel,
@@ -137,6 +187,11 @@ export const BADGE_CATALOG: Record<
     id: 'perfect_score',
     nameVi: 'Điểm 10 Tư Duy',
     criteriaVi: 'Đạt 100% điểm chính xác trong một bài thi',
+  },
+  calculations_master: {
+    id: 'calculations_master',
+    nameVi: 'Vua Phép Tính (+ − × ÷)',
+    criteriaVi: 'Đạt từ 80% trở lên ở chủ đề Phép tính (+ − × ÷)',
   },
   logic_explorer: {
     id: 'logic_explorer',

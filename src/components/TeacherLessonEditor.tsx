@@ -12,6 +12,7 @@ import {
   LANGUAGE_MODES,
   LEVEL_CONFIG,
   TOPIC_LIST,
+  TOPIC_SUBTYPES,
   formatGradeFullLabel,
 } from '../constants.ts';
 import type {
@@ -34,6 +35,7 @@ export interface LessonDraftInput {
   descriptionEn: string;
   grade: Grade;
   topic: TopicId;
+  subType?: string;
   level: CompetencyLevel;
   defaultLanguage: LanguageMode;
   sourcePdfId?: string;
@@ -93,6 +95,7 @@ export function TeacherLessonEditor({
   const [descriptionEn, setDescriptionEn] = useState(initialDraft.descriptionEn);
   const [grade, setGrade] = useState<Grade>(initialDraft.grade);
   const [topic, setTopic] = useState<TopicId>(initialDraft.topic);
+  const [subType, setSubType] = useState(initialDraft.subType ?? '');
   const [level, setLevel] = useState<CompetencyLevel>(initialDraft.level);
   const [defaultLanguage, setDefaultLanguage] = useState<LanguageMode>(
     initialDraft.defaultLanguage
@@ -212,6 +215,7 @@ export function TeacherLessonEditor({
           descriptionEn,
           grade,
           topic,
+          subType: subType.trim() || undefined,
           level,
           defaultLanguage,
           published,
@@ -225,6 +229,7 @@ export function TeacherLessonEditor({
           descriptionEn,
           grade,
           topic,
+          subType: subType.trim() || undefined,
           level,
           defaultLanguage,
           sourcePdfId: initialDraft.sourcePdfId,
@@ -410,6 +415,25 @@ export function TeacherLessonEditor({
               ))}
             </select>
           </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+            Dạng bài tập (tách dạng trong chủ đề)
+          </label>
+          <input
+            type="text"
+            list="topic-subtypes-suggestions"
+            value={subType}
+            onChange={(e) => setSubType(e.target.value)}
+            placeholder="Ví dụ: Phép cộng, Trộn 4 phép tính (+ − × ÷), Quy luật hình..."
+            className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500"
+          />
+          <datalist id="topic-subtypes-suggestions">
+            {(TOPIC_SUBTYPES[topic] ?? []).map((st) => (
+              <option key={st} value={st} />
+            ))}
+          </datalist>
         </div>
       </div>
 

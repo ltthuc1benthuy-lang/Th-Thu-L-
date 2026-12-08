@@ -49,6 +49,7 @@ interface AuthedRequest extends Request {
 const VALID_GRADES = new Set<number>([0, 1, 2, 3, 4, 5]);
 const VALID_LEVELS = new Set<number>([1, 2, 3, 4]);
 const VALID_TOPICS = new Set<string>([
+  'calculations',
   'logic',
   'arithmetic',
   'number_theory',
@@ -730,7 +731,7 @@ async function startServer() {
         const gradeNum = Number(req.body?.grade ?? 1);
         const topicRaw = String(req.body?.topic ?? 'logic');
         const useAi = req.body?.useAi === true;
-        const count = Math.max(4, Math.min(8, Number(req.body?.count ?? 5)));
+        const count = Math.max(4, Math.min(10, Number(req.body?.count ?? 10)));
 
         if (!VALID_GRADES.has(gradeNum) || !VALID_TOPICS.has(topicRaw)) {
           res.status(400).json({ error: 'Khối lớp hoặc chủ đề không hợp lệ.' });
@@ -859,6 +860,7 @@ async function startServer() {
     const gradeNum = Number(req.body?.grade ?? 1);
     const levelNum = Number(req.body?.level ?? 1);
     const topicRaw = String(req.body?.topic ?? 'logic');
+    const subType = String(req.body?.subType ?? '').trim() || undefined;
     const defaultLanguage: LanguageMode =
       req.body?.defaultLanguage === 'vi' || req.body?.defaultLanguage === 'en'
         ? req.body.defaultLanguage
@@ -884,6 +886,7 @@ async function startServer() {
       descriptionEn,
       grade: gradeNum as Grade,
       topic: topicRaw as TopicId,
+      subType,
       level,
       defaultLanguage,
       sourcePdfId,
@@ -919,6 +922,11 @@ async function startServer() {
       ? (req.body.questions as Question[])
       : existing.questions;
 
+    const subTypeRaw =
+      req.body?.subType !== undefined
+        ? String(req.body.subType).trim() || undefined
+        : existing.subType;
+
     const updated: Lesson = {
       ...existing,
       titleVi: String(req.body?.titleVi ?? existing.titleVi).trim(),
@@ -927,6 +935,7 @@ async function startServer() {
       descriptionEn: String(req.body?.descriptionEn ?? existing.descriptionEn).trim(),
       grade: VALID_GRADES.has(gradeNum) ? (gradeNum as Grade) : existing.grade,
       topic: VALID_TOPICS.has(topicRaw) ? (topicRaw as TopicId) : existing.topic,
+      subType: subTypeRaw,
       level,
       defaultLanguage:
         req.body?.defaultLanguage === 'vi' ||
@@ -1080,6 +1089,7 @@ async function startServer() {
       const badgeSet = new Set<string>(user.badges);
       badgeSet.add('first_step');
       if (score === 100) badgeSet.add('perfect_score');
+      if (lesson.topic === 'calculations' && score >= 80) badgeSet.add('calculations_master');
       if (lesson.topic === 'logic' && score >= 80) badgeSet.add('logic_explorer');
       if (lesson.topic === 'geometry' && score >= 80) badgeSet.add('geometry_star');
       if (lesson.level === 3) badgeSet.add('level3_writer');

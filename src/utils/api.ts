@@ -218,6 +218,7 @@ export async function createLesson(
     descriptionEn: string;
     grade: Grade;
     topic: TopicId;
+    subType?: string;
     level: CompetencyLevel;
     defaultLanguage: LanguageMode;
     sourcePdfId?: string;
