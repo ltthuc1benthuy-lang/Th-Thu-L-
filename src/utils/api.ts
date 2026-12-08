@@ -12,12 +12,15 @@ import type {
 } from '../types.ts';
 import {
   isLocalToken,
+  localBulkUpdateStudents,
   localCreateLesson,
   localCreateStudent,
   localDeleteLesson,
   localDeletePdf,
   localDeleteStudent,
   localDownloadStudentsCsv,
+  localExportStudentsForSync,
+  localExportWorkspaceBundle,
   localFetchLessons,
   localFetchPdfBlobUrl,
   localFetchPdfs,
@@ -26,8 +29,12 @@ import {
   localFetchTopicWorksheet,
   localGenerateAiDraftFromPdf,
   localGetTeacherSetupStatus,
+  localImportStudents,
   localLoginWithPassword,
+  localMirrorBulkCredentials,
+  localMirrorUserCredentials,
   localRegisterMainTeacherAccount,
+  localRemoveStudentById,
   localSubmitPracticeAttempt,
   localUpdateLesson,
   localUpdateMainTeacherAccount,
@@ -139,13 +146,47 @@ export async function loginWithPassword(
   password: string
 ): Promise<AuthResponse> {
   try {
-    return await apiRequest<AuthResponse>('/api/auth/login', null, {
+    const serverRes = await apiRequest<AuthResponse>('/api/auth/login', null, {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     });
+    await localMirrorUserCredentials(serverRes.user, password);
+    if (serverRes.user.role === 'teacher') {
+      const localStudents = localExportStudentsForSync();
+      if (localStudents.length > 0) {
+        try {
+          await apiRequest('/api/teacher/students/sync', serverRes.token, {
+            method: 'POST',
+            body: JSON.stringify({ students: localStudents }),
+          });
+        } catch {
+          // Ignore non-critical background sync errors
+        }
+      }
+    }
+    return serverRes;
   } catch (serverErr) {
     try {
-      return await localLoginWithPassword(username, password);
+      const localRes = await localLoginWithPassword(username, password);
+      if (localRes.user.role === 'teacher') {
+        const bundle = localExportWorkspaceBundle();
+        if (bundle) {
+          try {
+            const synced = await apiRequest<AuthResponse>(
+              '/api/auth/sync-local-bundle',
+              null,
+              {
+                method: 'POST',
+                body: JSON.stringify(bundle),
+              }
+            );
+            return synced;
+          } catch {
+            // Server already has an admin or is unreachable — keep working with local session
+          }
+        }
+      }
+      return localRes;
     } catch (localErr) {
       if (serverErr instanceof BackendUnreachableError) {
         throw localErr;
@@ -184,11 +225,14 @@ export async function registerMainTeacherAccount(payload: {
 }): Promise<AuthResponse> {
   return withFallback(
     null,
-    () =>
-      apiRequest<AuthResponse>('/api/auth/register-teacher', null, {
+    async () => {
+      const res = await apiRequest<AuthResponse>('/api/auth/register-teacher', null, {
         method: 'POST',
         body: JSON.stringify(payload),
-      }),
+      });
+      await localMirrorUserCredentials(res.user, payload.password);
+      return res;
+    },
     () => localRegisterMainTeacherAccount(payload)
   );
 }
@@ -212,6 +256,7 @@ export async function updateMainTeacherAccount(
           body: JSON.stringify(payload),
         }
       );
+      await localMirrorUserCredentials(data.user, payload.newPassword);
       return data.user;
     },
     () => localUpdateMainTeacherAccount(token, payload)
@@ -436,10 +481,27 @@ export async function fetchStudents(token: string): Promise<StudentWithStats[]> 
   return withFallback(
     token,
     async () => {
+      const localStudents = localExportStudentsForSync();
+      if (localStudents.length > 0) {
+        try {
+          const synced = await apiRequest<{
+            syncedCount: number;
+            students: StudentWithStats[];
+          }>('/api/teacher/students/sync', token, {
+            method: 'POST',
+            body: JSON.stringify({ students: localStudents }),
+          });
+          await localMirrorBulkCredentials(synced.students);
+          return synced.students;
+        } catch {
+          // Fall back to standard fetch below
+        }
+      }
       const data = await apiRequest<{ students: StudentWithStats[] }>(
         '/api/teacher/students',
         token
       );
+      await localMirrorBulkCredentials(data.students);
       return data.students;
     },
     () => localFetchStudents(token)
@@ -467,6 +529,7 @@ export async function createStudent(
           body: JSON.stringify(payload),
         }
       );
+      await localMirrorUserCredentials(data.student, payload.password);
       return data.student;
     },
     () => localCreateStudent(token, payload)
@@ -495,9 +558,81 @@ export async function updateStudent(
           body: JSON.stringify(payload),
         }
       );
+      await localMirrorUserCredentials(data.student, payload.password);
       return data.student;
     },
     () => localUpdateStudent(token, id, payload)
+  );
+}
+
+export async function bulkUpdateStudents(
+  token: string,
+  payload: {
+    studentIds?: string[];
+    applyToAll?: boolean;
+    grade?: Grade | null;
+    className?: string;
+    password?: string;
+  }
+): Promise<{ updatedCount: number; students: StudentWithStats[] }> {
+  return withFallback(
+    token,
+    async () => {
+      const data = await apiRequest<{
+        updatedCount: number;
+        students: StudentWithStats[];
+      }>('/api/teacher/students/bulk-update', token, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      await localMirrorBulkCredentials(
+        payload.applyToAll
+          ? data.students
+          : data.students.filter((st) => payload.studentIds?.includes(st.id)),
+        payload.password
+      );
+      return data;
+    },
+    () => localBulkUpdateStudents(token, payload)
+  );
+}
+
+export async function importStudentsCsvRows(
+  token: string,
+  rows: Array<{
+    username: string;
+    fullName: string;
+    grade: Grade;
+    className: string;
+    password?: string;
+  }>
+): Promise<{
+  createdCount: number;
+  updatedCount: number;
+  students: StudentWithStats[];
+}> {
+  return withFallback(
+    token,
+    async () => {
+      const data = await apiRequest<{
+        createdCount: number;
+        updatedCount: number;
+        students: StudentWithStats[];
+      }>('/api/teacher/students/import', token, {
+        method: 'POST',
+        body: JSON.stringify({ rows }),
+      });
+      for (const row of rows) {
+        const matched = data.students.find(
+          (st) => st.username.toLowerCase() === row.username.trim().toLowerCase()
+        );
+        if (matched) {
+          await localMirrorUserCredentials(matched, row.password || '123456');
+        }
+      }
+      return data;
+    },
+    () => localImportStudents(token, rows)
   );
 }
 
@@ -508,6 +643,7 @@ export async function deleteStudent(token: string, id: string): Promise<void> {
       await apiRequest<{ ok: boolean }>(`/api/teacher/students/${id}`, token, {
         method: 'DELETE',
       });
+      localRemoveStudentById(id);
     },
     () => localDeleteStudent(token, id)
   );

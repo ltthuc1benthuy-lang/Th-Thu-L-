@@ -73,9 +73,13 @@ async function hashLocalPassword(plain: string): Promise<string> {
 
 async function verifyLocalPassword(plain: string, storedHash: string): Promise<boolean> {
   const parts = storedHash.split(':');
-  if (parts.length !== 2) return false;
-  const [salt, expectedHex] = parts;
-  if (!salt || !expectedHex) return false;
+  const [salt, expectedHex] =
+    parts.length === 3 && parts[0] === 'sha256'
+      ? [parts[1], parts[2]]
+      : parts.length === 2
+        ? [parts[0], parts[1]]
+        : ['', ''];
+  if (!salt || !expectedHex || expectedHex.length !== 64) return false;
   const encoded = new TextEncoder().encode(`${salt}:${plain}`);
   const digest = await window.crypto.subtle.digest('SHA-256', encoded);
   const actualHex = toHex(new Uint8Array(digest));
@@ -935,6 +939,256 @@ export function localDeleteStudent(token: string, id: string): void {
   db.users = db.users.filter((u) => u.id !== id);
   db.submissions = db.submissions.filter((s) => s.studentId !== id);
   saveLocalDb(db);
+}
+
+export async function localBulkUpdateStudents(
+  token: string,
+  payload: {
+    studentIds?: string[];
+    applyToAll?: boolean;
+    grade?: Grade | null;
+    className?: string;
+    password?: string;
+  }
+): Promise<{ updatedCount: number; students: StudentWithStats[] }> {
+  requireLocalTeacher(token);
+  const db = loadLocalDb();
+  const idSet = new Set(payload.studentIds ?? []);
+  const applyToAll = Boolean(payload.applyToAll);
+  const hasGrade = payload.grade !== undefined && payload.grade !== null;
+  const className = payload.className?.trim() ?? '';
+  const newPassword = payload.password?.trim() ?? '';
+
+  if (!hasGrade && !className && !newPassword) {
+    throw new Error('Vui lòng chọn ít nhất một trường thông tin cần cập nhật.');
+  }
+  if (!applyToAll && idSet.size === 0) {
+    throw new Error('Vui lòng chọn ít nhất một tài khoản học sinh để cập nhật.');
+  }
+
+  const nextPasswordHash = newPassword ? await hashLocalPassword(newPassword) : null;
+  let updatedCount = 0;
+
+  for (const user of db.users) {
+    if (user.role !== 'student') continue;
+    if (!applyToAll && !idSet.has(user.id)) continue;
+
+    if (hasGrade && payload.grade !== null && payload.grade !== undefined) {
+      user.grade = payload.grade;
+    }
+    if (className) {
+      user.className = className;
+    }
+    if (nextPasswordHash) {
+      user.passwordHash = nextPasswordHash;
+    }
+    updatedCount += 1;
+  }
+
+  if (updatedCount > 0) {
+    saveLocalDb(db);
+  }
+
+  return {
+    updatedCount,
+    students: localFetchStudents(token),
+  };
+}
+
+export async function localImportStudents(
+  token: string,
+  rows: Array<{
+    username: string;
+    fullName: string;
+    grade: Grade;
+    className: string;
+    password?: string;
+  }>
+): Promise<{ createdCount: number; updatedCount: number; students: StudentWithStats[] }> {
+  requireLocalTeacher(token);
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error('Danh sách học sinh nhập vào đang trống.');
+  }
+
+  const db = loadLocalDb();
+  let createdCount = 0;
+  let updatedCount = 0;
+
+  for (const row of rows) {
+    const username = row.username.trim();
+    const fullName = row.fullName.trim();
+    const className = row.className.trim();
+    const grade = row.grade;
+    const rawPassword = row.password?.trim() ?? '';
+    if (!username || !fullName || !className) continue;
+
+    const existing = db.users.find(
+      (u) => u.username.toLowerCase() === username.toLowerCase()
+    );
+    if (existing) {
+      if (existing.role === 'student') {
+        existing.fullName = fullName;
+        existing.grade = grade;
+        existing.className = className;
+        if (rawPassword) {
+          existing.passwordHash = await hashLocalPassword(rawPassword);
+        }
+        updatedCount += 1;
+      }
+      continue;
+    }
+
+    db.users.push({
+      id: `stu-${Math.random().toString(36).slice(2, 10)}`,
+      username,
+      fullName,
+      role: 'student',
+      grade,
+      className,
+      passwordHash: await hashLocalPassword(rawPassword || '123456'),
+      stars: 0,
+      badges: [],
+      createdAt: new Date().toISOString(),
+    });
+    createdCount += 1;
+  }
+
+  saveLocalDb(db);
+  return {
+    createdCount,
+    updatedCount,
+    students: localFetchStudents(token),
+  };
+}
+
+export function localExportWorkspaceBundle(): {
+  admin: LocalUserRecord;
+  students: LocalUserRecord[];
+  customLessons: Lesson[];
+  submissions: AttemptSubmission[];
+} | null {
+  try {
+    const db = loadLocalDb();
+    const admin = db.users.find((u) => u.role === 'teacher');
+    if (!admin) return null;
+    const students = db.users.filter((u) => u.role === 'student');
+    const customLessons = db.lessons.filter(
+      (l) => l.createdBy !== 'system' && l.createdBy !== 'teacher-demo'
+    );
+    return {
+      admin,
+      students,
+      customLessons,
+      submissions: db.submissions,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function localExportStudentsForSync(): LocalUserRecord[] {
+  try {
+    const db = loadLocalDb();
+    return db.users.filter((u) => u.role === 'student');
+  } catch {
+    return [];
+  }
+}
+
+export async function localMirrorUserCredentials(
+  user: PublicUser,
+  plainPassword?: string
+): Promise<void> {
+  try {
+    const db = loadLocalDb();
+    const existing = db.users.find(
+      (u) => u.id === user.id || u.username.toLowerCase() === user.username.toLowerCase()
+    );
+    if (existing) {
+      existing.username = user.username;
+      existing.fullName = user.fullName;
+      existing.role = user.role;
+      existing.grade = user.grade;
+      existing.className = user.className;
+      existing.stars = user.stars;
+      existing.badges = user.badges;
+      if (plainPassword && plainPassword.trim().length > 0) {
+        existing.passwordHash = await hashLocalPassword(plainPassword.trim());
+      }
+    } else {
+      const passwordHash =
+        plainPassword && plainPassword.trim().length > 0
+          ? await hashLocalPassword(plainPassword.trim())
+          : 'remote-only';
+      db.users.push({
+        ...user,
+        passwordHash,
+      });
+    }
+    saveLocalDb(db);
+  } catch {
+    // Ignore background local mirror errors
+  }
+}
+
+export async function localMirrorBulkCredentials(
+  students: StudentWithStats[],
+  plainPassword?: string
+): Promise<void> {
+  try {
+    const db = loadLocalDb();
+    const pwdHash =
+      plainPassword && plainPassword.trim().length > 0
+        ? await hashLocalPassword(plainPassword.trim())
+        : null;
+
+    for (const st of students) {
+      const existing = db.users.find(
+        (u) => u.id === st.id || u.username.toLowerCase() === st.username.toLowerCase()
+      );
+      if (existing) {
+        existing.fullName = st.fullName;
+        existing.username = st.username;
+        existing.grade = st.grade;
+        existing.className = st.className;
+        existing.stars = st.stars;
+        existing.badges = st.badges;
+        if (pwdHash) {
+          existing.passwordHash = pwdHash;
+        }
+      } else {
+        db.users.push({
+          id: st.id,
+          username: st.username,
+          fullName: st.fullName,
+          role: 'student',
+          grade: st.grade,
+          className: st.className,
+          stars: st.stars,
+          badges: st.badges,
+          createdAt: st.createdAt,
+          passwordHash: pwdHash ?? 'remote-only',
+        });
+      }
+    }
+    saveLocalDb(db);
+  } catch {
+    // Ignore background local mirror errors
+  }
+}
+
+export function localRemoveStudentById(id: string): void {
+  try {
+    const db = loadLocalDb();
+    const nextUsers = db.users.filter((u) => u.id !== id);
+    if (nextUsers.length !== db.users.length) {
+      db.users = nextUsers;
+      db.submissions = db.submissions.filter((s) => s.studentId !== id);
+      saveLocalDb(db);
+    }
+  } catch {
+    // Ignore background local mirror errors
+  }
 }
 
 export function localDownloadStudentsCsv(token: string): void {

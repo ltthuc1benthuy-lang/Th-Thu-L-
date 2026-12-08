@@ -33,6 +33,7 @@ import type {
   TopicId,
 } from '../types.ts';
 import {
+  bulkUpdateStudents,
   createStudent,
   deleteLesson,
   deletePdf,
@@ -43,6 +44,7 @@ import {
   fetchStudents,
   fetchSubmissions,
   generateAiDraftFromPdf,
+  importStudentsCsvRows,
   updateLesson,
   updateMainTeacherAccount,
   updateStudent,
@@ -105,6 +107,16 @@ export function TeacherDashboard({
   const [stClassName, setStClassName] = useState('1A');
   const [stPassword, setStPassword] = useState('');
   const [savingStudent, setSavingStudent] = useState(false);
+
+  // Bulk Update & CSV Import State
+  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [bulkScope, setBulkScope] = useState<'all' | 'filtered' | 'selected'>('all');
+  const [bulkGrade, setBulkGrade] = useState<string>('');
+  const [bulkClassName, setBulkClassName] = useState('');
+  const [bulkPassword, setBulkPassword] = useState('');
+  const [savingBulk, setSavingBulk] = useState(false);
+  const [importingCsv, setImportingCsv] = useState(false);
 
   // Single Main Admin Account Settings Modal
   const [adminModalOpen, setAdminModalOpen] = useState(false);
@@ -264,9 +276,160 @@ export function TeacherDashboard({
     try {
       await deleteStudent(token, st.id);
       setStudents((prev) => prev.filter((item) => item.id !== st.id));
+      setSelectedStudentIds((prev) => prev.filter((id) => id !== st.id));
       setSubmissions((prev) => prev.filter((item) => item.studentId !== st.id));
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Không thể xóa học sinh.');
+    }
+  };
+
+  const openBulkUpdateModal = () => {
+    if (selectedStudentIds.length > 0) {
+      setBulkScope('selected');
+    } else if (gradeFilter !== -1 || classFilter || studentSearch.trim()) {
+      setBulkScope('filtered');
+    } else {
+      setBulkScope('all');
+    }
+    setBulkGrade('');
+    setBulkClassName('');
+    setBulkPassword('');
+    setBulkModalOpen(true);
+  };
+
+  const handleBulkUpdateSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSavingBulk(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const targetIds =
+        bulkScope === 'selected'
+          ? selectedStudentIds
+          : bulkScope === 'filtered'
+            ? filteredStudents.map((st) => st.id)
+            : undefined;
+      const res = await bulkUpdateStudents(token, {
+        studentIds: targetIds,
+        applyToAll: bulkScope === 'all',
+        grade: bulkGrade === '' ? null : (Number(bulkGrade) as Grade),
+        className: bulkClassName.trim() || undefined,
+        password: bulkPassword.trim() || undefined,
+      });
+      setStudents(res.students);
+      setBulkModalOpen(false);
+      setSelectedStudentIds([]);
+      setSuccessMsg(`Đã cập nhật thành công ${res.updatedCount} tài khoản học sinh.`);
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Không thể cập nhật hàng loạt tài khoản học sinh.'
+      );
+    } finally {
+      setSavingBulk(false);
+    }
+  };
+
+  const handleCsvStudentUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setImportingCsv(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const text = (await file.text()).replace(/^\uFEFF/, '');
+      const lines = text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      if (lines.length === 0) {
+        throw new Error('Tệp CSV không có dữ liệu.');
+      }
+
+      const parseCsvLine = (line: string): string[] => {
+        const delimiter =
+          line.includes(';') && !line.includes(',') ? ';' : ',';
+        const cells: string[] = [];
+        let current = '';
+        let inQuotes = false;
+        for (let i = 0; i < line.length; i += 1) {
+          const ch = line[i];
+          if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+              current += '"';
+              i += 1;
+            } else {
+              inQuotes = !inQuotes;
+            }
+          } else if (ch === delimiter && !inQuotes) {
+            cells.push(current.trim());
+            current = '';
+          } else {
+            current += ch;
+          }
+        }
+        cells.push(current.trim());
+        return cells.map((c) => c.replace(/^'/, ''));
+      };
+
+      const parseGradeCell = (raw: string): Grade => {
+        const lower = raw.trim().toLowerCase();
+        if (lower.includes('mầm') || lower === '0') return 0;
+        const match = lower.match(/[0-5]/);
+        if (match) return Number(match[0]) as Grade;
+        return 1;
+      };
+
+      const rows: Array<{
+        username: string;
+        fullName: string;
+        grade: Grade;
+        className: string;
+        password?: string;
+      }> = [];
+
+      lines.forEach((line, idx) => {
+        const cols = parseCsvLine(line);
+        if (cols.length < 4) return;
+        const firstLower = cols[0].toLowerCase();
+        if (
+          idx === 0 &&
+          (firstLower.includes('mã') ||
+            firstLower.includes('tên đăng nhập') ||
+            firstLower === 'username')
+        ) {
+          return;
+        }
+        const username = cols[0]?.trim();
+        const fullName = cols[1]?.trim();
+        const grade = parseGradeCell(cols[2] ?? '1');
+        const className = cols[3]?.trim() || (grade === 0 ? 'Mầm 1' : `${grade}A`);
+        const password = cols[4]?.trim() || undefined;
+        if (username && fullName) {
+          rows.push({ username, fullName, grade, className, password });
+        }
+      });
+
+      if (rows.length === 0) {
+        throw new Error(
+          'Không đọc được dòng học sinh hợp lệ. Định dạng cột: Mã HS, Họ tên, Khối, Lớp, Mật khẩu (tùy chọn).'
+        );
+      }
+
+      const res = await importStudentsCsvRows(token, rows);
+      setStudents(res.students);
+      setSuccessMsg(
+        `Đã đồng bộ danh sách CSV: tạo mới ${res.createdCount}, cập nhật ${res.updatedCount} tài khoản học sinh.`
+      );
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Không thể nhập danh sách CSV.'
+      );
+    } finally {
+      setImportingCsv(false);
     }
   };
 
@@ -736,7 +899,32 @@ export function TeacherDashboard({
                 />
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {students.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={openBulkUpdateModal}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-sky-700 bg-sky-50 border border-sky-200 hover:bg-sky-100 rounded-xl cursor-pointer whitespace-nowrap"
+                  >
+                    <Pencil className="w-4 h-4" />
+                    <span>
+                      {selectedStudentIds.length > 0
+                        ? `Cập nhật ${selectedStudentIds.length} đã chọn`
+                        : 'Cập nhật hàng loạt'}
+                    </span>
+                  </button>
+                )}
+                <label className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-xl cursor-pointer whitespace-nowrap">
+                  <Upload className="w-4 h-4" />
+                  <span>{importingCsv ? 'Đang nhập...' : 'Nhập / Cập nhật CSV'}</span>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={handleCsvStudentUpload}
+                    disabled={importingCsv}
+                    className="hidden"
+                  />
+                </label>
                 <button
                   type="button"
                   onClick={() => downloadStudentsCsv(token)}
@@ -757,65 +945,127 @@ export function TeacherDashboard({
             </div>
 
             <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                      <th className="py-3 px-6">Mã HS / Đăng nhập</th>
-                      <th className="py-3 px-4">Họ và tên</th>
-                      <th className="py-3 px-4">Khối / Lớp</th>
-                      <th className="py-3 px-4 text-right">Sao tích lũy</th>
-                      <th className="py-3 px-4 text-right">Bài đã làm</th>
-                      <th className="py-3 px-4 text-right">Điểm TB</th>
-                      <th className="py-3 px-6 text-right">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-sm">
-                    {filteredStudents.map((st) => (
-                      <tr key={st.id} className="hover:bg-slate-50/60">
-                        <td className="py-3.5 px-6 font-mono text-xs font-semibold text-slate-800">
-                          {st.username}
-                        </td>
-                        <td className="py-3.5 px-4 font-semibold text-slate-900">
-                          {st.fullName}
-                        </td>
-                        <td className="py-3.5 px-4 text-slate-600">
-                          {formatGradeLabel(st.grade ?? 1)} · Lớp {st.className}
-                        </td>
-                        <td className="py-3.5 px-4 text-right font-semibold text-amber-700 tabular-nums">
-                          {st.stars}
-                        </td>
-                        <td className="py-3.5 px-4 text-right tabular-nums text-slate-700">
-                          {st.completedCount}
-                        </td>
-                        <td className="py-3.5 px-4 text-right tabular-nums font-semibold text-slate-900">
-                          {st.averageScore !== null ? `${st.averageScore}%` : '—'}
-                        </td>
-                        <td className="py-3.5 px-6 text-right">
-                          <div className="inline-flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => openEditStudent(st)}
-                              className="p-1.5 text-slate-500 hover:text-sky-700 hover:bg-sky-50 rounded-lg cursor-pointer"
-                              title="Chỉnh sửa / Đổi mật khẩu"
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteStudent(st)}
-                              className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
-                              title="Xóa tài khoản"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </td>
+              {filteredStudents.length === 0 ? (
+                <div className="p-10 text-center space-y-2">
+                  <p className="text-sm font-medium text-slate-700">
+                    {students.length === 0
+                      ? 'Chưa có tài khoản học sinh nào trong hệ thống hiện tại.'
+                      : 'Không tìm thấy học sinh phù hợp với bộ lọc.'}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Nhấn &ldquo;Thêm học sinh&rdquo; để tạo mới hoặc dùng &ldquo;Nhập / Cập nhật CSV&rdquo; để đồng bộ hàng loạt tài khoản.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                        <th className="py-3 pl-5 pr-2 w-10">
+                          <input
+                            type="checkbox"
+                            aria-label="Chọn tất cả học sinh"
+                            checked={
+                              filteredStudents.length > 0 &&
+                              filteredStudents.every((st) =>
+                                selectedStudentIds.includes(st.id)
+                              )
+                            }
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedStudentIds(
+                                  filteredStudents.map((st) => st.id)
+                                );
+                              } else {
+                                setSelectedStudentIds([]);
+                              }
+                            }}
+                            className="w-4 h-4 rounded border-slate-300 text-sky-600 cursor-pointer"
+                          />
+                        </th>
+                        <th className="py-3 px-4">Mã HS / Đăng nhập</th>
+                        <th className="py-3 px-4">Họ và tên</th>
+                        <th className="py-3 px-4">Khối / Lớp</th>
+                        <th className="py-3 px-4 text-right">Sao tích lũy</th>
+                        <th className="py-3 px-4 text-right">Bài đã làm</th>
+                        <th className="py-3 px-4 text-right">Điểm TB</th>
+                        <th className="py-3 px-6 text-right">Thao tác</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-sm">
+                      {filteredStudents.map((st) => {
+                        const isChecked = selectedStudentIds.includes(st.id);
+                        return (
+                          <tr
+                            key={st.id}
+                            className={`hover:bg-slate-50/60 ${
+                              isChecked ? 'bg-sky-50/40' : ''
+                            }`}
+                          >
+                            <td className="py-3.5 pl-5 pr-2">
+                              <input
+                                type="checkbox"
+                                aria-label={`Chọn học sinh ${st.fullName}`}
+                                checked={isChecked}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setSelectedStudentIds((prev) =>
+                                      prev.includes(st.id) ? prev : [...prev, st.id]
+                                    );
+                                  } else {
+                                    setSelectedStudentIds((prev) =>
+                                      prev.filter((id) => id !== st.id)
+                                    );
+                                  }
+                                }}
+                                className="w-4 h-4 rounded border-slate-300 text-sky-600 cursor-pointer"
+                              />
+                            </td>
+                            <td className="py-3.5 px-4 font-mono text-xs font-semibold text-slate-800">
+                              {st.username}
+                            </td>
+                            <td className="py-3.5 px-4 font-semibold text-slate-900">
+                              {st.fullName}
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-600">
+                              {formatGradeLabel(st.grade ?? 1)} · Lớp {st.className}
+                            </td>
+                            <td className="py-3.5 px-4 text-right font-semibold text-amber-700 tabular-nums">
+                              {st.stars}
+                            </td>
+                            <td className="py-3.5 px-4 text-right tabular-nums text-slate-700">
+                              {st.completedCount}
+                            </td>
+                            <td className="py-3.5 px-4 text-right tabular-nums font-semibold text-slate-900">
+                              {st.averageScore !== null ? `${st.averageScore}%` : '—'}
+                            </td>
+                            <td className="py-3.5 px-6 text-right">
+                              <div className="inline-flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditStudent(st)}
+                                  className="p-1.5 text-slate-500 hover:text-sky-700 hover:bg-sky-50 rounded-lg cursor-pointer"
+                                  title="Chỉnh sửa / Đổi mật khẩu"
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteStudent(st)}
+                                  className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                                  title="Xóa tài khoản"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
 
             {/* Single Main Admin Account Card */}
@@ -1434,6 +1684,124 @@ export function TeacherDashboard({
                   className="px-5 py-2 text-sm font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-xl cursor-pointer disabled:opacity-60"
                 >
                   {savingStudent ? 'Đang lưu...' : 'Lưu tài khoản'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Update Students Modal */}
+      {bulkModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setBulkModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-6 space-y-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold text-slate-900">
+                Cập nhật hàng loạt tài khoản Học sinh
+              </h3>
+              <button
+                type="button"
+                onClick={() => setBulkModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleBulkUpdateSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Phạm vi tài khoản cập nhật
+                </label>
+                <select
+                  value={bulkScope}
+                  onChange={(e) =>
+                    setBulkScope(e.target.value as 'all' | 'filtered' | 'selected')
+                  }
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white"
+                >
+                  <option value="all">
+                    Toàn bộ tài khoản học sinh ({students.length} học sinh)
+                  </option>
+                  <option value="filtered">
+                    Danh sách đang lọc hiện tại ({filteredStudents.length} học sinh)
+                  </option>
+                  {selectedStudentIds.length > 0 && (
+                    <option value="selected">
+                      Các học sinh đã tích chọn ({selectedStudentIds.length} học sinh)
+                    </option>
+                  )}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Đổi Khối lớp (tùy chọn)
+                  </label>
+                  <select
+                    value={bulkGrade}
+                    onChange={(e) => setBulkGrade(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white"
+                  >
+                    <option value="">Giữ nguyên khối cũ</option>
+                    {GRADES.map((g) => (
+                      <option key={g} value={String(g)}>
+                        {formatGradeFullLabel(g)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Đổi Tên lớp (tùy chọn)
+                  </label>
+                  <input
+                    type="text"
+                    value={bulkClassName}
+                    onChange={(e) => setBulkClassName(e.target.value)}
+                    placeholder="Để trống nếu giữ nguyên"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Đặt lại Mật khẩu / Mã PIN mới (tùy chọn)
+                </label>
+                <input
+                  type="password"
+                  value={bulkPassword}
+                  onChange={(e) => setBulkPassword(e.target.value)}
+                  placeholder="Để trống nếu giữ nguyên mật khẩu hiện tại"
+                  className="w-full px-3.5 py-2 text-sm border border-slate-200 rounded-xl"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setBulkModalOpen(false)}
+                  className="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingBulk}
+                  className="px-5 py-2 text-sm font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-xl cursor-pointer disabled:opacity-60"
+                >
+                  {savingBulk ? 'Đang cập nhật...' : 'Cập nhật tất cả'}
                 </button>
               </div>
             </form>

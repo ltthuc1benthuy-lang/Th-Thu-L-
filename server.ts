@@ -250,6 +250,31 @@ function escapeCsvCell(value: string | number): string {
   return safe;
 }
 
+function isValidSyncedHash(hash: string): boolean {
+  return (
+    /^[a-f0-9]{16,64}:([a-f0-9]{64}|[a-f0-9]{128})$/i.test(hash) ||
+    /^sha256:[a-f0-9]{16,64}:[a-f0-9]{64}$/i.test(hash)
+  );
+}
+
+function buildEnrichedStudentsList(db: ReturnType<typeof loadDatabase>) {
+  return db.users
+    .filter((u) => u.role === 'student')
+    .map((student) => {
+      const subs = db.submissions.filter((s) => s.studentId === student.id);
+      const avgScore =
+        subs.length > 0
+          ? Math.round(subs.reduce((sum, s) => sum + s.score, 0) / subs.length)
+          : null;
+      return {
+        ...toPublicUser(student),
+        completedCount: subs.length,
+        averageScore: avgScore,
+        lastActiveAt: subs[0]?.submittedAt ?? null,
+      };
+    });
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '35mb' }));
@@ -364,6 +389,144 @@ async function startServer() {
     });
   });
 
+  app.post('/api/auth/sync-local-bundle', (req: Request, res: Response) => {
+    const db = loadDatabase();
+    if (db.users.some((u) => u.role === 'teacher')) {
+      res.status(409).json({
+        error: 'Máy chủ đã có tài khoản Giáo viên quản trị chính.',
+      });
+      return;
+    }
+
+    const rawAdmin = req.body?.admin as
+      | {
+          id?: string;
+          username?: string;
+          fullName?: string;
+          passwordHash?: string;
+          createdAt?: string;
+        }
+      | undefined;
+
+    const adminFullName = String(rawAdmin?.fullName ?? '').trim();
+    const adminUsername = String(rawAdmin?.username ?? '').trim();
+    const adminHash = String(rawAdmin?.passwordHash ?? '').trim();
+
+    if (
+      adminFullName.length < 2 ||
+      !/^[a-zA-Z0-9._@-]{3,80}$/.test(adminUsername) ||
+      !isValidSyncedHash(adminHash)
+    ) {
+      res.status(400).json({ error: 'Thông tin tài khoản quản trị đồng bộ không hợp lệ.' });
+      return;
+    }
+
+    const mainAdmin: ServerUserRecord = {
+      id:
+        rawAdmin?.id && /^tea-admin-[a-z0-9-]+$/i.test(rawAdmin.id)
+          ? rawAdmin.id
+          : `tea-admin-${crypto.randomUUID().slice(0, 8)}`,
+      username: adminUsername,
+      fullName: adminFullName,
+      role: 'teacher',
+      passwordHash: adminHash,
+      stars: 0,
+      badges: [],
+      createdAt: rawAdmin?.createdAt || new Date().toISOString(),
+    };
+    db.users.push(mainAdmin);
+
+    const rawStudents = Array.isArray(req.body?.students) ? req.body.students : [];
+    const studentIdMap = new Map<string, string>();
+    for (const item of rawStudents) {
+      const fullName = String(item?.fullName ?? '').trim();
+      const username = String(item?.username ?? '').trim();
+      const className = String(item?.className ?? '').trim();
+      const gradeNum = Number(item?.grade ?? 1);
+      const pwdHash = String(item?.passwordHash ?? '').trim();
+      if (
+        !fullName ||
+        !username ||
+        !className ||
+        !VALID_GRADES.has(gradeNum) ||
+        !isValidSyncedHash(pwdHash)
+      ) {
+        continue;
+      }
+      if (db.users.some((u) => u.username.toLowerCase() === username.toLowerCase())) {
+        continue;
+      }
+      const studentId =
+        item?.id && /^stu-[a-z0-9-]+$/i.test(String(item.id))
+          ? String(item.id)
+          : `stu-${crypto.randomUUID().slice(0, 8)}`;
+      if (item?.id) studentIdMap.set(String(item.id), studentId);
+
+      db.users.push({
+        id: studentId,
+        username,
+        fullName,
+        role: 'student',
+        grade: gradeNum as Grade,
+        className,
+        passwordHash: pwdHash,
+        stars: Math.max(0, Number(item?.stars ?? 0) || 0),
+        badges: Array.isArray(item?.badges)
+          ? item.badges.map((b: unknown) => String(b)).filter(Boolean)
+          : [],
+        createdAt: item?.createdAt ? String(item.createdAt) : new Date().toISOString(),
+      });
+    }
+
+    const rawLessons = Array.isArray(req.body?.customLessons) ? req.body.customLessons : [];
+    for (const lsn of rawLessons) {
+      if (
+        lsn &&
+        typeof lsn.id === 'string' &&
+        typeof lsn.titleVi === 'string' &&
+        Array.isArray(lsn.questions) &&
+        !db.lessons.some((x) => x.id === lsn.id)
+      ) {
+        db.lessons.unshift({
+          ...lsn,
+          createdBy: mainAdmin.id,
+        });
+      }
+    }
+
+    const rawSubs = Array.isArray(req.body?.submissions) ? req.body.submissions : [];
+    for (const sub of rawSubs) {
+      if (
+        sub &&
+        typeof sub.id === 'string' &&
+        typeof sub.studentId === 'string' &&
+        !db.submissions.some((x) => x.id === sub.id)
+      ) {
+        const mappedStudentId = studentIdMap.get(sub.studentId) ?? sub.studentId;
+        if (db.users.some((u) => u.id === mappedStudentId)) {
+          db.submissions.push({
+            ...sub,
+            studentId: mappedStudentId,
+          });
+        }
+      }
+    }
+
+    saveDatabase(db);
+
+    const token = signToken({
+      uid: mainAdmin.id,
+      role: mainAdmin.role,
+      exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+    });
+
+    res.status(201).json({
+      token,
+      user: toPublicUser(mainAdmin),
+      recommendation: null,
+    });
+  });
+
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res: Response) => {
     const user = req.authUser!;
     const db = loadDatabase();
@@ -415,22 +578,7 @@ async function startServer() {
   // ================= TEACHER: STUDENT ACCOUNTS =================
   app.get('/api/teacher/students', requireTeacher, (_req: AuthedRequest, res: Response) => {
     const db = loadDatabase();
-    const students = db.users
-      .filter((u) => u.role === 'student')
-      .map((student) => {
-        const subs = db.submissions.filter((s) => s.studentId === student.id);
-        const avgScore =
-          subs.length > 0
-            ? Math.round(subs.reduce((sum, s) => sum + s.score, 0) / subs.length)
-            : null;
-        return {
-          ...toPublicUser(student),
-          completedCount: subs.length,
-          averageScore: avgScore,
-          lastActiveAt: subs[0]?.submittedAt ?? null,
-        };
-      });
-    res.json({ students });
+    res.json({ students: buildEnrichedStudentsList(db) });
   });
 
   app.post('/api/teacher/students', requireTeacher, (req: AuthedRequest, res: Response) => {
@@ -467,6 +615,195 @@ async function startServer() {
     db.users.push(newStudent);
     saveDatabase(db);
     res.status(201).json({ student: toPublicUser(newStudent) });
+  });
+
+  app.post('/api/teacher/students/sync', requireTeacher, (req: AuthedRequest, res: Response) => {
+    const incoming = Array.isArray(req.body?.students) ? req.body.students : [];
+    const db = loadDatabase();
+    let syncedCount = 0;
+
+    for (const item of incoming) {
+      const fullName = String(item?.fullName ?? '').trim();
+      const username = String(item?.username ?? '').trim();
+      const className = String(item?.className ?? '').trim();
+      const gradeNum = Number(item?.grade ?? 1);
+      const passwordHash = String(item?.passwordHash ?? '').trim();
+
+      if (!fullName || !username || !className || !VALID_GRADES.has(gradeNum)) {
+        continue;
+      }
+
+      const existing = db.users.find(
+        (u) => u.username.toLowerCase() === username.toLowerCase()
+      );
+      if (existing) {
+        if (existing.role === 'student') {
+          existing.fullName = fullName;
+          existing.className = className;
+          existing.grade = gradeNum as Grade;
+          const incomingStars = Math.max(0, Number(item?.stars ?? 0) || 0);
+          existing.stars = Math.max(existing.stars, incomingStars);
+          if (Array.isArray(item?.badges)) {
+            existing.badges = Array.from(
+              new Set([
+                ...existing.badges,
+                ...item.badges.map((b: unknown) => String(b)).filter(Boolean),
+              ])
+            );
+          }
+          syncedCount += 1;
+        }
+        continue;
+      }
+
+      if (!isValidSyncedHash(passwordHash)) {
+        continue;
+      }
+
+      db.users.push({
+        id:
+          item?.id && /^stu-[a-z0-9-]+$/i.test(String(item.id))
+            ? String(item.id)
+            : `stu-${crypto.randomUUID().slice(0, 8)}`,
+        username,
+        fullName,
+        role: 'student',
+        grade: gradeNum as Grade,
+        className,
+        passwordHash,
+        stars: Math.max(0, Number(item?.stars ?? 0) || 0),
+        badges: Array.isArray(item?.badges)
+          ? item.badges.map((b: unknown) => String(b)).filter(Boolean)
+          : [],
+        createdAt: item?.createdAt ? String(item.createdAt) : new Date().toISOString(),
+      });
+      syncedCount += 1;
+    }
+
+    if (syncedCount > 0) {
+      saveDatabase(db);
+    }
+
+    res.json({
+      syncedCount,
+      students: buildEnrichedStudentsList(db),
+    });
+  });
+
+  app.put('/api/teacher/students/bulk-update', requireTeacher, (req: AuthedRequest, res: Response) => {
+    const rawIds = Array.isArray(req.body?.studentIds)
+      ? req.body.studentIds.map((id: unknown) => String(id))
+      : [];
+    const applyToAll = Boolean(req.body?.applyToAll);
+    const hasGrade = req.body?.grade !== undefined && req.body?.grade !== null && req.body?.grade !== '';
+    const gradeNum = hasGrade ? Number(req.body.grade) : null;
+    const className =
+      typeof req.body?.className === 'string' ? req.body.className.trim() : '';
+    const newPassword =
+      typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+
+    if (gradeNum !== null && !VALID_GRADES.has(gradeNum)) {
+      res.status(400).json({ error: 'Khối lớp cập nhật không hợp lệ.' });
+      return;
+    }
+    if (gradeNum === null && !className && !newPassword) {
+      res.status(400).json({ error: 'Vui lòng chọn ít nhất một trường thông tin cần cập nhật.' });
+      return;
+    }
+    if (!applyToAll && rawIds.length === 0) {
+      res.status(400).json({ error: 'Vui lòng chọn ít nhất một tài khoản học sinh để cập nhật.' });
+      return;
+    }
+
+    const db = loadDatabase();
+    const idSet = new Set(rawIds);
+    let updatedCount = 0;
+
+    for (const user of db.users) {
+      if (user.role !== 'student') continue;
+      if (!applyToAll && !idSet.has(user.id)) continue;
+
+      if (gradeNum !== null) {
+        user.grade = gradeNum as Grade;
+      }
+      if (className) {
+        user.className = className;
+      }
+      if (newPassword) {
+        user.passwordHash = hashPassword(newPassword);
+      }
+      updatedCount += 1;
+    }
+
+    if (updatedCount > 0) {
+      saveDatabase(db);
+    }
+
+    res.json({
+      updatedCount,
+      students: buildEnrichedStudentsList(db),
+    });
+  });
+
+  app.post('/api/teacher/students/import', requireTeacher, (req: AuthedRequest, res: Response) => {
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    if (rows.length === 0) {
+      res.status(400).json({ error: 'Danh sách học sinh nhập vào đang trống.' });
+      return;
+    }
+
+    const db = loadDatabase();
+    let createdCount = 0;
+    let updatedCount = 0;
+
+    for (const row of rows) {
+      const username = String(row?.username ?? '').trim();
+      const fullName = String(row?.fullName ?? '').trim();
+      const className = String(row?.className ?? '').trim();
+      const gradeNum = Number(row?.grade ?? 1);
+      const rawPassword = String(row?.password ?? '').trim();
+
+      if (!username || !fullName || !className || !VALID_GRADES.has(gradeNum)) {
+        continue;
+      }
+
+      const existing = db.users.find(
+        (u) => u.username.toLowerCase() === username.toLowerCase()
+      );
+      if (existing) {
+        if (existing.role === 'student') {
+          existing.fullName = fullName;
+          existing.grade = gradeNum as Grade;
+          existing.className = className;
+          if (rawPassword) {
+            existing.passwordHash = hashPassword(rawPassword);
+          }
+          updatedCount += 1;
+        }
+        continue;
+      }
+
+      db.users.push({
+        id: `stu-${crypto.randomUUID().slice(0, 8)}`,
+        username,
+        fullName,
+        role: 'student',
+        grade: gradeNum as Grade,
+        className,
+        passwordHash: hashPassword(rawPassword || '123456'),
+        stars: 0,
+        badges: [],
+        createdAt: new Date().toISOString(),
+      });
+      createdCount += 1;
+    }
+
+    saveDatabase(db);
+    res.json({
+      createdCount,
+      updatedCount,
+      students: buildEnrichedStudentsList(db),
+    });
   });
 
   app.put('/api/teacher/students/:id', requireTeacher, (req: AuthedRequest, res: Response) => {

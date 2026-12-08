@@ -47,11 +47,34 @@ export function hashPassword(plain: string): string {
 
 export function verifyPassword(plain: string, storedHash: string): boolean {
   const parts = storedHash.split(':');
+  if (parts.length === 3 && parts[0] === 'sha256') {
+    const [, salt, keyHex] = parts;
+    if (!salt || !keyHex || keyHex.length !== 64) return false;
+    try {
+      const keyBuf = Buffer.from(keyHex, 'hex');
+      const derivedBuf = crypto
+        .createHash('sha256')
+        .update(`${salt}:${plain}`)
+        .digest();
+      if (keyBuf.length !== derivedBuf.length) return false;
+      return crypto.timingSafeEqual(keyBuf, derivedBuf);
+    } catch {
+      return false;
+    }
+  }
   if (parts.length !== 2) return false;
   const [salt, keyHex] = parts;
   if (!salt || !keyHex) return false;
   try {
     const keyBuf = Buffer.from(keyHex, 'hex');
+    if (keyHex.length === 64) {
+      const derivedBuf = crypto
+        .createHash('sha256')
+        .update(`${salt}:${plain}`)
+        .digest();
+      if (keyBuf.length !== derivedBuf.length) return false;
+      return crypto.timingSafeEqual(keyBuf, derivedBuf);
+    }
     const derivedBuf = crypto.scryptSync(plain, salt, 64);
     if (keyBuf.length !== derivedBuf.length) return false;
     return crypto.timingSafeEqual(keyBuf, derivedBuf);
