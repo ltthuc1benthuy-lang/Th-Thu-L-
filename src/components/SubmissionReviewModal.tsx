@@ -173,11 +173,11 @@ export function SubmissionReviewModal({
                     <p className="text-xs font-medium text-slate-500">
                       Câu {idx + 1} · {ans.questionType === 'essay' ? 'Tự luận' : 'Trắc nghiệm'}
                     </p>
-                    <h4 className="font-display text-base font-semibold text-slate-900 mt-1">
+                    <h4 className="font-display text-base font-semibold text-slate-900 mt-1 whitespace-pre-line">
                       {q?.promptVi || `Câu hỏi #${idx + 1}`}
                     </h4>
                     {q?.promptEn && (
-                      <p className="text-sm text-slate-600 mt-1">{q.promptEn}</p>
+                      <p className="text-sm text-slate-600 mt-1 whitespace-pre-line">{q.promptEn}</p>
                     )}
                   </div>
 

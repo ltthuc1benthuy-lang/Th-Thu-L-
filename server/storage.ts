@@ -224,7 +224,10 @@ export function loadDatabase(): DatabaseState {
               !target ||
               l.questions.length !== target.questions.length ||
               l.subType !== target.subType ||
-              l.titleVi !== target.titleVi
+              l.titleVi !== target.titleVi ||
+              l.questions[0]?.promptVi !== target.questions[0]?.promptVi ||
+              l.questions[5]?.promptVi !== target.questions[5]?.promptVi ||
+              l.questions[0]?.svgDiagram !== target.questions[0]?.svgDiagram
             );
           });
         if (needsSeedUpgrade) {

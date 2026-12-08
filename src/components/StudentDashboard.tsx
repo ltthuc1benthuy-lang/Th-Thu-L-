@@ -17,9 +17,11 @@ import {
   BADGE_CATALOG,
   GRADES,
   LEVEL_CONFIG,
+  PRESCHOOL_LEVEL_DESCRIPTIONS,
   TOPIC_LIST,
   formatGradeFullLabel,
   formatGradeLabel,
+  getTopicDisplayForGrade,
   getTopicMeta,
 } from '../constants.ts';
 import type {
@@ -198,6 +200,7 @@ export function StudentDashboard({
 
   // Progress per Thinking Math topic across student's selected grade
   const topicStats = TOPIC_LIST.map((t) => {
+    const displayMeta = getTopicDisplayForGrade(t.id, selectedGrade);
     const gradeTopicLessons = lessons.filter(
       (l) => l.grade === selectedGrade && l.topic === t.id
     );
@@ -206,6 +209,8 @@ export function StudentDashboard({
     ).length;
     return {
       ...t,
+      nameVi: displayMeta.nameVi,
+      nameEn: displayMeta.nameEn,
       total: gradeTopicLessons.length,
       done,
     };
@@ -372,7 +377,9 @@ export function StudentDashboard({
                           active ? 'text-sky-50' : 'text-slate-500'
                         }`}
                       >
-                        {cfg.descriptionVi}
+                        {selectedGrade === 0
+                          ? PRESCHOOL_LEVEL_DESCRIPTIONS[lvl]
+                          : cfg.descriptionVi}
                       </p>
                     </button>
                   );
@@ -461,23 +468,26 @@ export function StudentDashboard({
                   >
                     Tất cả chủ đề
                   </button>
-                  {TOPIC_LIST.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedTopic(t.id);
-                        setSelectedSubType('all');
-                      }}
-                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
-                        selectedTopic === t.id
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      {t.nameVi}
-                    </button>
-                  ))}
+                  {TOPIC_LIST.map((t) => {
+                    const tDisplay = getTopicDisplayForGrade(t.id, selectedGrade);
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedTopic(t.id);
+                          setSelectedSubType('all');
+                        }}
+                        className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                          selectedTopic === t.id
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {tDisplay.nameVi}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -528,7 +538,7 @@ export function StudentDashboard({
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   {filteredLessons.map((lesson) => {
-                    const topicMeta = getTopicMeta(lesson.topic);
+                    const topicMeta = getTopicDisplayForGrade(lesson.topic, lesson.grade);
                     const done = completedLessonIds.has(lesson.id);
                     const mcq = lesson.questions.filter((q) => q.type === 'mcq').length;
                     const essay = lesson.questions.filter((q) => q.type === 'essay').length;
@@ -655,6 +665,7 @@ export function StudentDashboard({
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {TOPIC_LIST.map((t) => {
+                  const tDisplay = getTopicDisplayForGrade(t.id, worksheetGrade);
                   const bankKey = `${t.id}-bank`;
                   const aiKey = `${t.id}-ai`;
                   const loadingBank = worksheetLoadingKey === bankKey;
@@ -672,14 +683,14 @@ export function StudentDashboard({
                             style={{ backgroundColor: t.accentHex }}
                           />
                           <h3 className="font-display text-base font-bold text-slate-900">
-                            {t.nameVi}
+                            {tDisplay.nameVi}
                           </h3>
                         </div>
                         <p className="text-xs font-medium text-slate-500">
-                          {t.nameEn} · {formatGradeLabel(worksheetGrade)}
+                          {tDisplay.nameEn} · {formatGradeLabel(worksheetGrade)}
                         </p>
                         <p className="text-xs text-slate-600 leading-relaxed pt-1">
-                          Bộ câu hỏi luyện tập tương tự từ tài liệu chuyên đề {t.nameVi}, kèm đáp án &amp; lời giải.
+                          Bộ câu hỏi luyện tập tương tự từ tài liệu chuyên đề {tDisplay.nameVi}, kèm đáp án &amp; lời giải.
                         </p>
                       </div>
 

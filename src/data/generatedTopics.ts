@@ -7,6 +7,13 @@ import type {
   TopicId,
 } from '../types.ts';
 import { TOPIC_SUBTYPES } from '../constants.ts';
+import {
+  PRESCHOOL_CALC_FORMS_BY_LEVEL,
+  PRESCHOOL_THINKING_FORMS,
+  PRESCHOOL_TOPIC_NAMES,
+  generatePreschoolCalculationsQuestions,
+  generatePreschoolThinkingQuestions,
+} from './preschoolTopics.ts';
 
 const OPTION_IDS: readonly OptionId[] = ['A', 'B', 'C', 'D'] as const;
 
@@ -246,6 +253,9 @@ function generateCalculationsQuestions(
   formIdx: 0 | 1,
   baseId: string
 ): Question[] {
+  if (grade === 0) {
+    return generatePreschoolCalculationsQuestions(level, formIdx, baseId);
+  }
   const qs: Question[] = [];
   const pts = level === 4 ? 15 : 10;
 
@@ -253,34 +263,7 @@ function generateCalculationsQuestions(
   if (level === 1 && formIdx === 0) {
     for (let i = 0; i < 10; i += 1) {
       const id = `${baseId}-q${i + 1}`;
-      if (grade === 0) {
-        const a = 1 + (i % 5);
-        const b = 1 + ((i * 2 + 1) % 5);
-        const ans = a + b;
-        const itemsVi = ['quả táo', 'bông hoa', 'viên kẹo', 'ngôi sao', 'chiếc bánh'];
-        const itemsEn = ['apples', 'flowers', 'candies', 'stars', 'cookies'];
-        const item = itemsVi[i % itemsVi.length];
-        const itemEn = itemsEn[i % itemsEn.length];
-        qs.push(
-          makeNumericMcq({
-            id,
-            promptVi:
-              i % 2 === 0
-                ? `Bé có ${a} ${item}, được tặng thêm ${b} ${item}. Bé có tất cả bao nhiêu ${item}?`
-                : `Tính phép cộng: ${a} + ${b} = ?`,
-            promptEn:
-              i % 2 === 0
-                ? `You have ${a} ${itemEn} and receive ${b} more. How many ${itemEn} in total?`
-                : `Calculate: ${a} + ${b} = ?`,
-            answer: ans,
-            deltas: [-1, 1, 2, 3],
-            explanationVi: `${a} + ${b} = ${ans}.`,
-            explanationEn: `${a} + ${b} = ${ans}.`,
-            points: pts,
-            rotateIdx: i,
-          })
-        );
-      } else if (grade === 5) {
+      if (grade === 5) {
         if (i < 5) {
           const a = roundSmart(1.5 + i * 2.3, 1);
           const b = roundSmart(2.4 + i * 1.2, 1);
@@ -360,30 +343,7 @@ function generateCalculationsQuestions(
   if (level === 1 && formIdx === 1) {
     for (let i = 0; i < 10; i += 1) {
       const id = `${baseId}-q${i + 1}`;
-      if (grade === 0) {
-        const b = 1 + (i % 4);
-        const ans = 2 + ((i * 3) % 5);
-        const a = b + ans;
-        qs.push(
-          makeNumericMcq({
-            id,
-            promptVi:
-              i % 2 === 0
-                ? `Có ${a} chú chim trên cây, ${b} chú chim bay đi. Còn lại mấy chú chim?`
-                : `Tính phép trừ: ${a} - ${b} = ?`,
-            promptEn:
-              i % 2 === 0
-                ? `${a} birds sit on a tree and ${b} fly away. How many remain?`
-                : `Calculate: ${a} - ${b} = ?`,
-            answer: ans,
-            deltas: [-1, 1, 2, 3],
-            explanationVi: `${a} - ${b} = ${ans}.`,
-            explanationEn: `${a} - ${b} = ${ans}.`,
-            points: pts,
-            rotateIdx: i + 1,
-          })
-        );
-      } else if (grade === 5) {
+      if (grade === 5) {
         if (i < 5) {
           const b = roundSmart(2.3 + i * 1.1, 1);
           const ans = roundSmart(3.4 + i * 1.5, 1);
@@ -465,7 +425,7 @@ function generateCalculationsQuestions(
       const id = `${baseId}-q${i + 1}`;
       if (grade <= 1) {
         const groups = 2 + (i % 3);
-        const perGroup = grade === 0 ? 2 + (i % 3) : 2 + (i % 4);
+        const perGroup = 2 + (i % 4);
         const ans = groups * perGroup;
         const expr = Array.from({ length: groups }, () => perGroup).join(' + ');
         qs.push(
@@ -595,7 +555,7 @@ function generateCalculationsQuestions(
       const id = `${baseId}-q${i + 1}`;
       if (grade <= 1) {
         const d = 2 + (i % 2);
-        const q = 2 + (i % (grade === 0 ? 3 : 5));
+        const q = 2 + (i % 5);
         const total = d * q;
         qs.push(
           makeNumericMcq({
@@ -742,41 +702,7 @@ function generateCalculationsQuestions(
       let expEn = '';
       let allowDecimal = false;
 
-      if (grade === 0) {
-        // Mầm non Giỏi: trộn thêm (+), bớt (-), gộp nhóm bằng nhau (×), chia đều (÷) trực quan
-        const a = 2 + (i % 3);
-        const b = 2;
-        const c = 1 + (i % 3);
-        const d = 2;
-        if (!isWordMix) {
-          // Biểu thức/tình huống trộn +, -, ×, ÷ nhẹ nhàng
-          if (i % 2 === 0) {
-            const p = a * b; // gộp a nhóm 2
-            const half = p / 2; // chia đều cho 2
-            answer = half + c - 1;
-            promptVi = `Có ${a} đôi giày (mỗi đôi 2 chiếc). Bé cất đi một nửa số chiếc, rồi lấy thêm ${c} chiếc và bớt 1 chiếc. Hỏi có tất cả mấy chiếc giày?`;
-            promptEn = `${a} pairs of shoes (2 each). Keep half, add ${c}, then take away 1. How many shoes?`;
-            expVi = `Gộp: ${a}×2 = ${p}; chia đều 2 nửa còn ${half}; thêm bớt: ${half} + ${c} - 1 = ${answer}.`;
-            expEn = `${a}×2 = ${p}, half is ${half}, ${half} + ${c} - 1 = ${answer}.`;
-          } else {
-            const start = 4 + (i % 3) * 2;
-            answer = start / d + c + 2 - 1;
-            promptVi = `Chia đều ${start} cái bánh cho ${d} bạn, sau đó bạn An được thêm ${c + 2} cái rồi ăn 1 cái. Bạn An còn mấy cái bánh?`;
-            promptEn = `Share ${start} cookies equally between ${d} kids. An gets ${c + 2} more and eats 1. How many left?`;
-            expVi = `${start} ÷ ${d} = ${start / d}; ${start / d} + ${c + 2} - 1 = ${answer}.`;
-            expEn = `${start} ÷ ${d} + ${c + 2} - 1 = ${answer}.`;
-          }
-        } else {
-          const boxes = 2 + (i % 2);
-          const each = 3;
-          const share = 2;
-          answer = (boxes * each + 2 - 2) / share + 1;
-          promptVi = `Có ${boxes} hộp, mỗi hộp ${each} viên bi. Thêm 2 viên rồi bớt 2 viên, đem chia đều cho ${share} bạn, mỗi bạn lại nhặt thêm 1 viên. Mỗi bạn có mấy viên?`;
-          promptEn = `${boxes} boxes of ${each} marbles. Add 2, remove 2, share equally among ${share} friends, each picks 1 more. How many each?`;
-          expVi = `${boxes}×${each} = ${boxes * each}; chia ${share} được ${boxes * each / share}; thêm 1 = ${answer} viên.`;
-          expEn = `(${boxes}×${each}) ÷ ${share} + 1 = ${answer}.`;
-        }
-      } else if (grade === 1) {
+      if (grade === 1) {
         const gCount = 2 + (i % 3);
         const per = 3 + (i % 2);
         const add = 4 + i;
@@ -987,49 +913,7 @@ function generateCalculationsQuestions(
     const id = `${baseId}-q${i + 1}`;
     if (formIdx === 0) {
       // Biểu thức hỗn hợp (+ − × ÷) & Điền dấu
-      if (grade === 0) {
-        const target = 5 + i;
-        const a = 2 + (i % 3);
-        const b = 2;
-        const prod = a * b;
-        const diff = target - prod;
-        if (i % 2 === 0) {
-          qs.push(
-            makeMcq({
-              id,
-              promptVi: `Chọn dấu phép tính (+, −, ×, ÷) thích hợp điền vào ô trống: ${a} □ ${b} + ${Math.abs(diff)} = ${a * b + Math.abs(diff)}`,
-              promptEn: `Choose the right sign (+, −, ×, ÷): ${a} □ ${b} + ${Math.abs(diff)} = ${a * b + Math.abs(diff)}`,
-              correctVi: 'Dấu nhân (×)',
-              correctEn: 'Multiplication (×)',
-              wrongs: [
-                ['Dấu cộng (+)', 'Addition (+)'],
-                ['Dấu trừ (−)', 'Subtraction (−)'],
-                ['Dấu chia (÷)', 'Division (÷)'],
-              ],
-              explanationVi: `${a} × ${b} + ${Math.abs(diff)} = ${prod + Math.abs(diff)}.`,
-              explanationEn: `${a} × ${b} + ${Math.abs(diff)} = ${prod + Math.abs(diff)}.`,
-              points: 15,
-              rotateIdx: i,
-            })
-          );
-        } else {
-          const even = 4 + (i % 4) * 2;
-          const ans = even / 2 + 4 - 1;
-          qs.push(
-            makeNumericMcq({
-              id,
-              promptVi: `Thử thách phép tính tổng hợp: (${even} ÷ 2) + (2 × 2) - 1 = ?`,
-              promptEn: `Mixed challenge: (${even} ÷ 2) + (2 × 2) - 1 = ?`,
-              answer: ans,
-              deltas: [-1, 1, 2, 3],
-              explanationVi: `${even} ÷ 2 = ${even / 2}; 2 × 2 = 4; ${even / 2} + 4 - 1 = ${ans}.`,
-              explanationEn: `${even / 2} + 4 - 1 = ${ans}.`,
-              points: 15,
-              rotateIdx: i,
-            })
-          );
-        }
-      } else {
+      {
         const mult = grade === 1 ? 2 : grade === 2 ? 4 : grade === 3 ? 8 : grade === 4 ? 15 : 2.5;
         const k = 3 + (i % 5);
         const div = grade <= 2 ? 2 : 3;
@@ -1080,8 +964,8 @@ function generateCalculationsQuestions(
       }
     } else {
       // Form 1: Tính ngược & Khôi phục phép tính (+ − × ÷)
-      const start = (grade === 0 ? 3 : grade * 3 + 4) + i;
-      const mul = grade === 0 ? 2 : 2 + (i % 3);
+      const start = grade * 3 + 4 + i;
+      const mul = 2 + (i % 3);
       const add = 4 + (i % 4) * mul;
       const div = mul;
       // Check exact division: (start * mul + add) / div is integer because add is multiple of mul!
@@ -1120,6 +1004,9 @@ function generateThinkingTopicQuestions(
   baseId: string,
   visuals: HandcraftedVisuals
 ): Question[] {
+  if (grade === 0) {
+    return generatePreschoolThinkingQuestions(topic, level, formIdx, baseId);
+  }
   const qs: Question[] = [];
   const pts = level === 4 ? 15 : 10;
 
@@ -1156,7 +1043,6 @@ function generateThinkingTopicQuestions(
         const cyc = pool[(i + grade) % pool.length];
         const pos = 7 + grade * 4 + i * 2 + level * 3;
         const ansItem = cyc[(pos - 1) % cyc.length];
-        if (grade === 0 && i === 0) svg = visuals.preschoolOddOne;
         if (isEssay) {
           promptVi = `Dãy ký tự lặp lại theo chu kỳ: ${cyc.join(' , ')} , ${cyc.join(' , ')} , ... Phần tử đứng ở vị trí thứ ${pos} là gì?`;
           promptEn = `Symbols repeat in cycle ${cyc.join(' , ')}. What is the ${pos}th element?`;
@@ -1323,7 +1209,7 @@ function generateThinkingTopicQuestions(
           const a = 1 + (i % 5);
           const b = 10 - a;
           const c = 2 + (i % 4);
-          const d = (grade === 0 ? 5 : 10) - c;
+          const d = 10 - c;
           const ans = a + b + c + d;
           promptVi = `Tính nhanh tổng sau: ${a} + ${c} + ${b} + ${d} = ?`;
           promptEn = `Calculate quickly: ${a} + ${c} + ${b} + ${d} = ?`;
@@ -1354,7 +1240,7 @@ function generateThinkingTopicQuestions(
       } else {
         // Dãy số có quy luật & Tổng - Hiệu
         if (i % 2 === 0) {
-          const step = grade === 0 ? 1 + (i % 2) : 2 + (i % 4) + grade;
+          const step = 2 + (i % 4) + grade;
           const start = 1 + i + grade;
           const seq = [0, 1, 2, 3, 4, 5].map((k) => start + k * step);
           const ans = seq[4];
@@ -1389,23 +1275,11 @@ function generateThinkingTopicQuestions(
         if (i % 2 === 0) {
           const targetSum = 3 + (i % 6);
           const count = targetSum; // tens digit 1..targetSum -> targetSum numbers!
-          promptVi =
-            grade === 0
-              ? `Trong các số từ 1 đến ${10 + i}, có bao nhiêu số CHẴN?`
-              : `Có tất cả bao nhiêu số có hai chữ số mà tổng hai chữ số của nó bằng ${targetSum}?`;
-          promptEn =
-            grade === 0
-              ? `From 1 to ${10 + i}, how many EVEN numbers are there?`
-              : `How many 2-digit numbers have a digit sum equal to ${targetSum}?`;
-          const ans = grade === 0 ? Math.floor((10 + i) / 2) : count;
-          expVi =
-            grade === 0
-              ? `Các số chẵn từ 1 đến ${10 + i} gồm ${ans} số.`
-              : `Chữ số hàng chục chạy từ 1 đến ${targetSum} (hàng đơn vị = ${targetSum} - hàng chục), nên có ${ans} số.`;
-          expEn =
-            grade === 0
-              ? `There are ${ans} even numbers from 1 to ${10 + i}.`
-              : `Tens digit goes from 1 to ${targetSum}, giving ${ans} numbers.`;
+          promptVi = `Có tất cả bao nhiêu số có hai chữ số mà tổng hai chữ số của nó bằng ${targetSum}?`;
+          promptEn = `How many 2-digit numbers have a digit sum equal to ${targetSum}?`;
+          const ans = count;
+          expVi = `Chữ số hàng chục chạy từ 1 đến ${targetSum} (hàng đơn vị = ${targetSum} - hàng chục), nên có ${ans} số.`;
+          expEn = `Tens digit goes from 1 to ${targetSum}, giving ${ans} numbers.`;
           if (isEssay) {
             qs.push(makeEssay({ id, promptVi, promptEn, acceptableAnswers: [String(ans)], explanationVi: expVi, explanationEn: expEn, points: 15 }));
           } else {
@@ -1684,13 +1558,23 @@ export function generateFullCurriculumLessons(
           let questions: Question[];
 
           if (topic === 'calculations') {
-            subTypeVi = CALC_FORMS_BY_LEVEL[level][formIdx];
-            subTypeEn = CALC_FORMS_EN_BY_LEVEL[level][formIdx];
+            if (grade === 0) {
+              subTypeVi = PRESCHOOL_CALC_FORMS_BY_LEVEL[level].vi[formIdx];
+              subTypeEn = PRESCHOOL_CALC_FORMS_BY_LEVEL[level].en[formIdx];
+            } else {
+              subTypeVi = CALC_FORMS_BY_LEVEL[level][formIdx];
+              subTypeEn = CALC_FORMS_EN_BY_LEVEL[level][formIdx];
+            }
             questions = generateCalculationsQuestions(grade, level, formIdx, baseId);
           } else {
-            const pair = FORM_PAIRS_BY_LEVEL[topic][level];
-            subTypeVi = TOPIC_SUBTYPES[topic][pair[formIdx]];
-            subTypeEn = subTypeVi;
+            if (grade === 0) {
+              subTypeVi = PRESCHOOL_THINKING_FORMS[topic].vi[formIdx];
+              subTypeEn = PRESCHOOL_THINKING_FORMS[topic].en[formIdx];
+            } else {
+              const pair = FORM_PAIRS_BY_LEVEL[topic][level];
+              subTypeVi = TOPIC_SUBTYPES[topic][pair[formIdx]];
+              subTypeEn = subTypeVi;
+            }
             questions = generateThinkingTopicQuestions(
               grade,
               topic,
@@ -1703,13 +1587,16 @@ export function generateFullCurriculumLessons(
 
           const gVi = gradeLabelVi(grade);
           const gEn = gradeLabelEn(grade);
-          const tMeta = TOPIC_META_MINI[topic];
+          const tMeta = grade === 0 ? PRESCHOOL_TOPIC_NAMES[topic] : TOPIC_META_MINI[topic];
 
           lessons.push({
             id: baseId,
             titleVi: `${gVi} · Cấp độ ${level}: ${subTypeVi}`,
             titleEn: `${gEn} · Level ${level}: ${subTypeEn}`,
-            descriptionVi: `Chủ đề ${tMeta.nameVi} — Dạng: ${subTypeVi} (10 bài tập rèn luyện chuẩn cấp độ ${level}).`,
+            descriptionVi:
+              grade === 0
+                ? `Mầm non (${tMeta.nameVi}) — ${subTypeVi} với hình ảnh trực quan sinh động (10 câu).`
+                : `Chủ đề ${tMeta.nameVi} — Dạng: ${subTypeVi} (10 bài tập rèn luyện chuẩn cấp độ ${level}).`,
             descriptionEn: `${tMeta.nameEn} — Form: ${subTypeEn} (10 calibrated exercises).`,
             grade,
             topic,

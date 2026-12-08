@@ -218,3 +218,61 @@ export const BADGE_CATALOG: Record<
 export function getTopicMeta(topic: TopicId) {
   return TOPIC_LIST.find((t) => t.id === topic) ?? TOPIC_LIST[0];
 }
+
+export const PRESCHOOL_TOPIC_META: Record<
+  TopicId,
+  { nameVi: string; nameEn: string; shortDescVi: string }
+> = {
+  calculations: {
+    nameVi: 'Thêm & Bớt (1–5)',
+    nameEn: 'Add & Subtract (1–5)',
+    shortDescVi: 'Làm quen thêm vào, bớt đi trong phạm vi 1–5 và đếm hình đến 10',
+  },
+  logic: {
+    nameVi: 'Tư duy logic (Quy luật & Khác biệt)',
+    nameEn: 'Patterns & Odd One Out',
+    shortDescVi: 'Quy luật xen kẽ 2 hình và tìm hình khác biệt về màu sắc, kích thước',
+  },
+  arithmetic: {
+    nameVi: 'Đếm số (1–5)',
+    nameEn: 'Counting (1–5)',
+    shortDescVi: 'Đếm đồ vật quen thuộc và làm quen các số từ 1 đến 5',
+  },
+  number_theory: {
+    nameVi: 'Nhiều – Ít & Lớn – Bé (1–5)',
+    nameEn: 'More – Less & Compare (1–5)',
+    shortDescVi: 'So sánh số lớn hơn, bé hơn và nhóm nhiều hơn, ít hơn trong phạm vi 5',
+  },
+  geometry: {
+    nameVi: 'Hình cơ bản & To – Nhỏ',
+    nameEn: 'Basic Shapes & Sizes',
+    shortDescVi: 'Nhận biết hình tròn, hình vuông, hình tam giác; so sánh to – nhỏ, cao – thấp',
+  },
+  combinatorics: {
+    nameVi: 'Ghép đôi tương ứng',
+    nameEn: 'Simple 1-to-1 Matching',
+    shortDescVi: 'Ghép đôi con vật – thức ăn và mỗi bạn một món trong phạm vi 1–5',
+  },
+};
+
+export function getTopicDisplayForGrade(topic: TopicId, grade: Grade) {
+  const base = getTopicMeta(topic);
+  if (grade === 0) {
+    const pre = PRESCHOOL_TOPIC_META[topic];
+    return {
+      ...base,
+      nameVi: pre.nameVi,
+      nameEn: pre.nameEn,
+      shortDescVi: pre.shortDescVi,
+    };
+  }
+  return base;
+}
+
+export const PRESCHOOL_LEVEL_DESCRIPTIONS: Record<CompetencyLevel, string> = {
+  1: 'Thêm vào, bớt đi nhẹ nhàng (1–5), nhận biết hình tròn, vuông, tam giác.',
+  2: 'Đếm tranh trực quan (1–10), tìm hình khác biệt màu sắc và kích thước.',
+  3: 'Nhìn hình chọn đáp án hoặc nhờ ba mẹ hỗ trợ bấm số đơn giản (1–5).',
+  4: 'Quy luật xen kẽ 2 hình, ghép đôi tương ứng và thêm cho đủ 5.',
+};
+

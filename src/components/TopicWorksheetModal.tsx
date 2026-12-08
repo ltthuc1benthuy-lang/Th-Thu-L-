@@ -216,11 +216,11 @@ export function TopicWorksheetModal({
                       className="pb-5 border-b border-slate-100 last:border-b-0 space-y-3"
                     >
                       <div>
-                        <p className="text-sm font-bold text-slate-900">
+                        <p className="text-sm font-bold text-slate-900 whitespace-pre-line">
                           Câu {idx + 1}. {q.promptVi}
                         </p>
                         {bilingual && q.promptEn && (
-                          <p className="text-xs text-slate-600 mt-1">{q.promptEn}</p>
+                          <p className="text-xs text-slate-600 mt-1 whitespace-pre-line">{q.promptEn}</p>
                         )}
                       </div>
 

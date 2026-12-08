@@ -78,6 +78,7 @@ export function StudentWorkspace({
 
   const currentQuestion = lesson.questions[currentIndex];
   const currentDraft = currentQuestion ? answers[currentQuestion.id] ?? {} : {};
+  const isPreschool = lesson.grade === 0;
   const topicMeta = getTopicMeta(lesson.topic);
   const levelMeta = LEVEL_CONFIG[lesson.level];
 
@@ -268,7 +269,13 @@ export function StudentWorkspace({
 
             <div className="space-y-3">
               {showVi && (
-                <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 leading-relaxed">
+                <h2
+                  className={`font-display font-bold text-slate-900 whitespace-pre-line ${
+                    isPreschool
+                      ? 'text-xl sm:text-2xl leading-snug'
+                      : 'text-lg sm:text-xl leading-relaxed'
+                  }`}
+                >
                   {currentQuestion.promptVi}
                 </h2>
               )}
@@ -276,8 +283,16 @@ export function StudentWorkspace({
                 <p
                   className={
                     showVi
-                      ? 'text-sm sm:text-base text-slate-600 leading-relaxed'
-                      : 'font-display text-lg sm:text-xl font-bold text-slate-900 leading-relaxed'
+                      ? `whitespace-pre-line text-slate-600 ${
+                          isPreschool
+                            ? 'text-base sm:text-lg leading-snug'
+                            : 'text-sm sm:text-base leading-relaxed'
+                        }`
+                      : `font-display font-bold text-slate-900 whitespace-pre-line ${
+                          isPreschool
+                            ? 'text-xl sm:text-2xl leading-snug'
+                            : 'text-lg sm:text-xl leading-relaxed'
+                        }`
                   }
                 >
                   {currentQuestion.promptEn}
@@ -340,15 +355,19 @@ export function StudentWorkspace({
                           selectedOption: opt.id,
                         })
                       }
-                      className={`text-left p-4 rounded-xl border transition-all cursor-pointer flex flex-col gap-2 ${
+                      className={`text-left rounded-xl border transition-all cursor-pointer flex flex-col gap-2 ${
+                        isPreschool ? 'p-5 min-h-[4.5rem] justify-center' : 'p-4'
+                      } ${
                         selected
                           ? 'border-sky-600 bg-sky-50 ring-2 ring-sky-200'
                           : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
                       }`}
                     >
-                      <div className="flex items-start gap-3">
+                      <div className="flex items-center gap-3">
                         <span
-                          className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold shrink-0 ${
+                          className={`rounded-lg flex items-center justify-center font-bold shrink-0 ${
+                            isPreschool ? 'w-9 h-9 text-sm' : 'w-7 h-7 text-xs'
+                          } ${
                             selected
                               ? 'bg-sky-600 text-white'
                               : 'bg-slate-100 text-slate-700'
@@ -358,7 +377,11 @@ export function StudentWorkspace({
                         </span>
                         <div className="min-w-0 flex-1">
                           {showVi && (
-                            <p className="text-sm font-semibold text-slate-900">
+                            <p
+                              className={`font-semibold text-slate-900 ${
+                                isPreschool ? 'text-lg sm:text-xl font-bold' : 'text-sm'
+                              }`}
+                            >
                               {opt.textVi}
                             </p>
                           )}
@@ -366,8 +389,10 @@ export function StudentWorkspace({
                             <p
                               className={
                                 showVi
-                                  ? 'text-xs text-slate-600 mt-0.5'
-                                  : 'text-sm font-semibold text-slate-900'
+                                  ? `text-slate-600 mt-0.5 ${isPreschool ? 'text-sm' : 'text-xs'}`
+                                  : `font-semibold text-slate-900 ${
+                                      isPreschool ? 'text-lg sm:text-xl font-bold' : 'text-sm'
+                                    }`
                               }
                             >
                               {opt.textEn}
@@ -392,7 +417,9 @@ export function StudentWorkspace({
               <div className="space-y-4">
                 <div>
                   <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                    1. Nhập đáp số ngắn (để hệ thống chấm điểm tự động)
+                    {isPreschool
+                      ? '1. Nhập số đáp án (từ 1 đến 5)'
+                      : '1. Nhập đáp số ngắn (để hệ thống chấm điểm tự động)'}
                   </label>
                   <input
                     type="text"
@@ -402,8 +429,10 @@ export function StudentWorkspace({
                         shortAnswer: e.target.value,
                       })
                     }
-                    placeholder="Ví dụ: 64 hoặc 12 cm"
-                    className="w-full px-4 py-3 text-base font-semibold border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    placeholder={isPreschool ? 'Ví dụ: 3' : 'Ví dụ: 64 hoặc 12 cm'}
+                    className={`w-full px-4 py-3 font-semibold border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 ${
+                      isPreschool ? 'text-xl' : 'text-base'
+                    }`}
                   />
                 </div>
 
