@@ -55,6 +55,7 @@ export interface AuthResponse {
 export interface TeacherSetupStatus {
   canSetupMainAdmin: boolean;
   hasMainAdmin: boolean;
+  hasLocalAdmin?: boolean;
 }
 
 export interface TopicWorksheet {
@@ -137,23 +138,43 @@ export async function loginWithPassword(
   username: string,
   password: string
 ): Promise<AuthResponse> {
-  return withFallback(
-    null,
-    () =>
-      apiRequest<AuthResponse>('/api/auth/login', null, {
-        method: 'POST',
-        body: JSON.stringify({ username, password }),
-      }),
-    () => localLoginWithPassword(username, password)
-  );
+  try {
+    return await apiRequest<AuthResponse>('/api/auth/login', null, {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    });
+  } catch (serverErr) {
+    try {
+      return await localLoginWithPassword(username, password);
+    } catch (localErr) {
+      if (serverErr instanceof BackendUnreachableError) {
+        throw localErr;
+      }
+      throw serverErr;
+    }
+  }
 }
 
 export async function fetchTeacherSetupStatus(): Promise<TeacherSetupStatus> {
-  return withFallback(
-    null,
-    () => apiRequest<TeacherSetupStatus>('/api/auth/teacher-setup-status', null),
-    () => localGetTeacherSetupStatus()
-  );
+  const localStatus = localGetTeacherSetupStatus();
+  try {
+    const serverStatus = await apiRequest<TeacherSetupStatus>(
+      '/api/auth/teacher-setup-status',
+      null
+    );
+    return {
+      ...serverStatus,
+      hasLocalAdmin: localStatus.hasMainAdmin,
+    };
+  } catch (err) {
+    if (err instanceof BackendUnreachableError) {
+      return {
+        ...localStatus,
+        hasLocalAdmin: localStatus.hasMainAdmin,
+      };
+    }
+    throw err;
+  }
 }
 
 export async function registerMainTeacherAccount(payload: {

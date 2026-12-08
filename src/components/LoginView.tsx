@@ -34,7 +34,9 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
     fetchTeacherSetupStatus()
       .then((status) => {
         setSetupStatus(status);
-        setTeacherMode(status.hasMainAdmin ? 'login' : 'register');
+        setTeacherMode(
+          status.hasMainAdmin || status.hasLocalAdmin ? 'login' : 'register'
+        );
       })
       .catch(() => {
         // Non-blocking fallback if status check fails temporarily

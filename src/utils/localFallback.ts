@@ -34,7 +34,26 @@ interface LocalDbState {
   users: LocalUserRecord[];
   pdfs: PdfDocument[];
   lessons: Lesson[];
+  deletedSeedLessonIds?: string[];
   submissions: AttemptSubmission[];
+}
+
+let cachedSeedLessons: Lesson[] | null = null;
+
+function getSeedLessons(): Lesson[] {
+  if (!cachedSeedLessons) {
+    cachedSeedLessons = buildSeedLessons();
+  }
+  return cachedSeedLessons;
+}
+
+function getMergedLocalLessons(db: LocalDbState): Lesson[] {
+  const deletedSet = new Set(db.deletedSeedLessonIds ?? []);
+  const customById = new Map(db.lessons.map((l) => [l.id, l]));
+  const seedLessons = getSeedLessons().filter(
+    (l) => !deletedSet.has(l.id) && !customById.has(l.id)
+  );
+  return [...db.lessons, ...seedLessons];
 }
 
 function toHex(bytes: Uint8Array): string {
@@ -144,7 +163,8 @@ function buildInitialLocalDb(): LocalDbState {
   return {
     users: [],
     pdfs: buildInitialBundledPdfs(now),
-    lessons: buildSeedLessons(),
+    lessons: [],
+    deletedSeedLessonIds: [],
     submissions: [],
   };
 }
@@ -156,9 +176,19 @@ function loadLocalDb(): LocalDbState {
       const parsed = JSON.parse(raw) as Omit<LocalDbState, 'users'> & {
         users: Array<LocalUserRecord & { isDemo?: boolean }>;
       };
-      if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.lessons)) {
-        const fresh = buildInitialLocalDb();
+      if (parsed && Array.isArray(parsed.users)) {
+        const now = new Date().toISOString();
+        const freshPdfs = buildInitialBundledPdfs(now);
         let changed = false;
+
+        if (!Array.isArray(parsed.lessons)) {
+          parsed.lessons = [];
+          changed = true;
+        }
+        if (!Array.isArray(parsed.deletedSeedLessonIds)) {
+          parsed.deletedSeedLessonIds = [];
+          changed = true;
+        }
 
         // Remove legacy demo accounts and demo submissions
         const removedDemoIds = new Set(
@@ -207,7 +237,7 @@ function loadLocalDb(): LocalDbState {
 
         // Sync bundled PDFs
         parsed.pdfs = (parsed.pdfs || []).filter((p) => !p.id.startsWith('pdf-timo-'));
-        for (const seedPdf of fresh.pdfs) {
+        for (const seedPdf of freshPdfs) {
           const idx = parsed.pdfs.findIndex((p) => p.id === seedPdf.id);
           if (idx === -1) {
             parsed.pdfs.push(seedPdf);
@@ -226,45 +256,54 @@ function loadLocalDb(): LocalDbState {
           }
         }
 
-        // Sync system seed lessons to 10-question subType curriculum while preserving teacher-created lessons
-        const seedById = new Map(fresh.lessons.map((l) => [l.id, l]));
-        const customLessons = parsed.lessons.filter(
-          (l) => l.createdBy !== 'system' && l.createdBy !== 'teacher-demo'
-        );
-        const oldSystemLessons = parsed.lessons.filter(
-          (l) => l.createdBy === 'system' || l.createdBy === 'teacher-demo'
-        );
-        const needsSeedUpgrade =
-          oldSystemLessons.length !== fresh.lessons.length ||
-          oldSystemLessons.some((l) => {
-            const target = seedById.get(l.id);
-            return (
-              !target ||
-              l.questions.length !== target.questions.length ||
-              l.subType !== target.subType ||
-              l.titleVi !== target.titleVi
-            );
-          });
-        if (needsSeedUpgrade) {
-          parsed.lessons = [...fresh.lessons, ...customLessons];
+        // Strip unmodified static seed lessons from localStorage to prevent quota overflow
+        const seedById = new Map(getSeedLessons().map((l) => [l.id, l]));
+        const compactedLessons = parsed.lessons.filter((l) => {
+          if (l.createdBy !== 'system' && l.createdBy !== 'teacher-demo') {
+            return true;
+          }
+          // Keep only if teacher explicitly modified an existing seed lesson
+          return Boolean(seedById.has(l.id) && l.updatedAt && l.updatedAt !== l.createdAt);
+        });
+        if (compactedLessons.length !== parsed.lessons.length) {
+          parsed.lessons = compactedLessons;
           changed = true;
         }
 
-        if (changed) saveLocalDb(parsed);
+        if (changed) {
+          try {
+            saveLocalDb(parsed);
+          } catch {
+            // Never wipe parsed users/submissions if background compaction fails
+          }
+        }
         return parsed;
       }
     }
   } catch {
-    // Fallback to initial seed
+    // Fallback to initial seed only if storage is empty or corrupted
   }
   const initial = buildInitialLocalDb();
-  saveLocalDb(initial);
+  try {
+    saveLocalDb(initial);
+  } catch {
+    // Allow read operations even if storage write is unavailable
+  }
   return initial;
 }
 
 function saveLocalDb(state: LocalDbState): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const seedIds = new Set(getSeedLessons().map((l) => l.id));
+    const compactState: LocalDbState = {
+      ...state,
+      lessons: state.lessons.filter(
+        (l) =>
+          (l.createdBy !== 'system' && l.createdBy !== 'teacher-demo') ||
+          Boolean(seedIds.has(l.id) && l.updatedAt && l.updatedAt !== l.createdAt)
+      ),
+    };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(compactState));
   } catch {
     throw new Error('Bộ nhớ trình duyệt đã đầy, không thể lưu thêm dữ liệu.');
   }
@@ -497,8 +536,9 @@ export async function localUpdateMainTeacherAccount(
 export function localFetchLessons(token: string): Lesson[] {
   const user = resolveLocalUser(token);
   const db = loadLocalDb();
-  if (user.role === 'teacher') return db.lessons;
-  return db.lessons
+  const allLessons = getMergedLocalLessons(db);
+  if (user.role === 'teacher') return allLessons;
+  return allLessons
     .filter((l) => l.published)
     .map((lesson) => ({
       ...lesson,
@@ -565,24 +605,45 @@ export function localUpdateLesson(
   id: string,
   payload: Partial<Lesson>
 ): Lesson {
-  requireLocalTeacher(token);
+  const teacher = requireLocalTeacher(token);
   const db = loadLocalDb();
   const idx = db.lessons.findIndex((l) => l.id === id);
-  if (idx === -1) throw new Error('Không tìm thấy bài học.');
-  const updated: Lesson = {
-    ...db.lessons[idx],
+  const now = new Date().toISOString();
+  if (idx !== -1) {
+    const updated: Lesson = {
+      ...db.lessons[idx],
+      ...payload,
+      updatedAt: now,
+    };
+    db.lessons[idx] = updated;
+    saveLocalDb(db);
+    return updated;
+  }
+
+  const seedTarget = getSeedLessons().find((l) => l.id === id);
+  if (!seedTarget) throw new Error('Không tìm thấy bài học.');
+
+  const updatedSeed: Lesson = {
+    ...seedTarget,
     ...payload,
-    updatedAt: new Date().toISOString(),
+    createdBy: teacher.id,
+    updatedAt: now,
   };
-  db.lessons[idx] = updated;
+  db.lessons.unshift(updatedSeed);
+  db.deletedSeedLessonIds = (db.deletedSeedLessonIds ?? []).filter((d) => d !== id);
   saveLocalDb(db);
-  return updated;
+  return updatedSeed;
 }
 
 export function localDeleteLesson(token: string, id: string): void {
   requireLocalTeacher(token);
   const db = loadLocalDb();
   db.lessons = db.lessons.filter((l) => l.id !== id);
+  if (getSeedLessons().some((l) => l.id === id)) {
+    const deletedSet = new Set(db.deletedSeedLessonIds ?? []);
+    deletedSet.add(id);
+    db.deletedSeedLessonIds = Array.from(deletedSet);
+  }
   saveLocalDb(db);
 }
 
@@ -687,11 +748,12 @@ export function localFetchTopicWorksheet(
 ): TopicWorksheet {
   resolveLocalUser(token);
   const db = loadLocalDb();
+  const allLessons = getMergedLocalLessons(db);
   const sourcePdf =
     db.pdfs.find((p) => p.grade === payload.grade) ??
     db.pdfs.find((p) => p.grade === 1);
 
-  const exact = db.lessons
+  const exact = allLessons
     .filter((l) => l.published && l.grade === payload.grade && l.topic === payload.topic)
     .flatMap((l) => l.questions);
 
@@ -700,7 +762,7 @@ export function localFetchTopicWorksheet(
       ? exact
       : [
           ...exact,
-          ...db.lessons
+          ...allLessons
             .filter(
               (l) =>
                 l.published &&
@@ -748,7 +810,8 @@ export function localGenerateAiDraftFromPdf(
 } {
   requireLocalTeacher(token);
   const db = loadLocalDb();
-  const candidates = db.lessons
+  const allLessons = getMergedLocalLessons(db);
+  const candidates = allLessons
     .filter((l) => l.topic === payload.topic)
     .flatMap((l) => l.questions)
     .slice(0, payload.questionCount)
@@ -918,6 +981,7 @@ export function localDownloadStudentsCsv(token: string): void {
 export function localFetchSubmissions(token: string): EnrichedSubmission[] {
   const user = resolveLocalUser(token);
   const db = loadLocalDb();
+  const allLessons = getMergedLocalLessons(db);
   const list =
     user.role === 'student'
       ? db.submissions.filter((s) => s.studentId === user.id)
@@ -925,7 +989,7 @@ export function localFetchSubmissions(token: string): EnrichedSubmission[] {
 
   return list.map((sub) => ({
     ...sub,
-    lessonSnapshot: db.lessons.find((l) => l.id === sub.lessonId) ?? null,
+    lessonSnapshot: allLessons.find((l) => l.id === sub.lessonId) ?? null,
   }));
 }
 
@@ -951,7 +1015,7 @@ export function localSubmitPracticeAttempt(
   const authUser = resolveLocalUser(token);
   const db = loadLocalDb();
   const user = db.users.find((u) => u.id === authUser.id);
-  const lesson = db.lessons.find((l) => l.id === payload.lessonId);
+  const lesson = getMergedLocalLessons(db).find((l) => l.id === payload.lessonId);
   if (!user || !lesson) throw new Error('Không tìm thấy bài học để chấm điểm.');
 
   let correctCount = 0;
@@ -1069,8 +1133,9 @@ export function localReviewSubmissionAnswer(
   }
   saveLocalDb(db);
 
+  const allLessons = getMergedLocalLessons(db);
   return {
     ...sub,
-    lessonSnapshot: db.lessons.find((l) => l.id === sub.lessonId) ?? null,
+    lessonSnapshot: allLessons.find((l) => l.id === sub.lessonId) ?? null,
   };
 }

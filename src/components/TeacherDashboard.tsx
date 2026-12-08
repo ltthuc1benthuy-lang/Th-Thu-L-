@@ -1,6 +1,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   BookOpen,
+  CheckCircle2,
   Download,
   Eye,
   FileText,
@@ -78,6 +79,7 @@ export function TeacherDashboard({
   const [submissions, setSubmissions] = useState<EnrichedSubmission[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   // Filters (-1 = All Grades including Mầm non 0 and Khối 1–5)
   const [gradeFilter, setGradeFilter] = useState<Grade | -1>(-1);
@@ -129,9 +131,11 @@ export function TeacherDashboard({
   const [aiPageNote, setAiPageNote] = useState('');
   const [generatingAi, setGeneratingAi] = useState(false);
 
-  const loadAllData = async () => {
-    setLoading(true);
-    setErrorMsg(null);
+  const loadAllData = async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setErrorMsg(null);
+    }
     try {
       const [stList, lsnList, pdfList, subList] = await Promise.all([
         fetchStudents(token),
@@ -147,11 +151,15 @@ export function TeacherDashboard({
         setAiPdfId(pdfList[0].id);
       }
     } catch (err: unknown) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Không thể tải dữ liệu quản trị.'
-      );
+      if (!silent) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Không thể tải dữ liệu quản trị.'
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   };
 
@@ -161,11 +169,12 @@ export function TeacherDashboard({
   }, [token]);
 
   const openCreateStudent = () => {
+    const defaultGrade: Grade = gradeFilter === -1 ? 1 : gradeFilter;
     setEditingStudent(null);
     setStFullName('');
     setStUsername('');
-    setStGrade(1);
-    setStClassName('1A');
+    setStGrade(defaultGrade);
+    setStClassName(defaultGrade === 0 ? 'Mầm 1' : `${defaultGrade}A`);
     setStPassword('');
     setStudentModalOpen(true);
   };
@@ -184,26 +193,63 @@ export function TeacherDashboard({
     e.preventDefault();
     setSavingStudent(true);
     setErrorMsg(null);
+    setSuccessMsg(null);
     try {
+      let saved: PublicUser;
       if (editingStudent) {
-        await updateStudent(token, editingStudent.id, {
+        saved = await updateStudent(token, editingStudent.id, {
           fullName: stFullName,
           username: stUsername,
           grade: stGrade,
           className: stClassName,
           password: stPassword || undefined,
         });
+        setStudents((prev) =>
+          prev.map((item) => (item.id === saved.id ? { ...item, ...saved } : item))
+        );
+        setSuccessMsg(`Đã cập nhật tài khoản học sinh "${saved.fullName}" (${saved.username}).`);
       } else {
-        await createStudent(token, {
+        saved = await createStudent(token, {
           fullName: stFullName,
           username: stUsername,
           password: stPassword,
           grade: stGrade,
           className: stClassName,
         });
+        setStudents((prev) => [
+          {
+            ...saved,
+            completedCount: 0,
+            averageScore: null,
+            lastActiveAt: null,
+          },
+          ...prev.filter((item) => item.id !== saved.id),
+        ]);
+        if (activeTab === 'overview') {
+          setActiveTab('students');
+        }
+        setSuccessMsg(`Đã tạo tài khoản học sinh "${saved.fullName}" (Mã đăng nhập: ${saved.username}).`);
       }
+
+      if (gradeFilter !== -1 && saved.grade !== gradeFilter) {
+        setGradeFilter(-1);
+      }
+      if (classFilter && saved.className?.toLowerCase() !== classFilter.toLowerCase()) {
+        setClassFilter('');
+      }
+      if (studentSearch.trim()) {
+        const q = studentSearch.trim().toLowerCase();
+        if (
+          !saved.fullName.toLowerCase().includes(q) &&
+          !saved.username.toLowerCase().includes(q) &&
+          !(saved.className ?? '').toLowerCase().includes(q)
+        ) {
+          setStudentSearch('');
+        }
+      }
+
       setStudentModalOpen(false);
-      await loadAllData();
+      void loadAllData(true);
     } catch (err: unknown) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Không thể lưu tài khoản học sinh.'
@@ -493,6 +539,22 @@ export function TeacherDashboard({
               type="button"
               onClick={() => setErrorMsg(null)}
               className="text-red-500 hover:text-red-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {successMsg && (
+          <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-800 flex items-center justify-between gap-4">
+            <span className="flex items-center gap-2 font-medium">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{successMsg}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setSuccessMsg(null)}
+              className="text-emerald-600 hover:text-emerald-800 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
