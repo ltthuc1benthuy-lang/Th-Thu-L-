@@ -1,4 +1,5 @@
 import { buildSeedLessons } from '../data/seedLessons.ts';
+import { buildSeedStudents } from '../data/seedStudents.ts';
 import type {
   AdaptiveRecommendation,
   AttemptAnswer,
@@ -35,9 +36,11 @@ interface LocalDbState {
   pdfs: PdfDocument[];
   lessons: Lesson[];
   deletedSeedLessonIds?: string[];
+  deletedSeedStudentIds?: string[];
   submissions: AttemptSubmission[];
 }
 
+let inMemoryFallbackDb: LocalDbState | null = null;
 let cachedSeedLessons: Lesson[] | null = null;
 
 function getSeedLessons(): Lesson[] {
@@ -165,10 +168,11 @@ function buildInitialBundledPdfs(now: string): PdfDocument[] {
 function buildInitialLocalDb(): LocalDbState {
   const now = new Date().toISOString();
   return {
-    users: [],
+    users: buildSeedStudents(),
     pdfs: buildInitialBundledPdfs(now),
     lessons: [],
     deletedSeedLessonIds: [],
+    deletedSeedStudentIds: [],
     submissions: [],
   };
 }
@@ -191,6 +195,10 @@ function loadLocalDb(): LocalDbState {
         }
         if (!Array.isArray(parsed.deletedSeedLessonIds)) {
           parsed.deletedSeedLessonIds = [];
+          changed = true;
+        }
+        if (!Array.isArray(parsed.deletedSeedStudentIds)) {
+          parsed.deletedSeedStudentIds = [];
           changed = true;
         }
 
@@ -222,6 +230,22 @@ function loadLocalDb(): LocalDbState {
           }
           return u;
         });
+
+        // Ensure all hardcoded seed students exist unless explicitly deleted
+        const deletedSeedStudentSet = new Set(parsed.deletedSeedStudentIds);
+        for (const seedStudent of buildSeedStudents()) {
+          if (deletedSeedStudentSet.has(seedStudent.id)) continue;
+          const existing = parsed.users.find(
+            (u) => u.username.toLowerCase() === seedStudent.username.toLowerCase()
+          );
+          if (!existing) {
+            parsed.users.push(seedStudent);
+            changed = true;
+          } else if (existing.passwordHash === 'remote-only') {
+            existing.passwordHash = seedStudent.passwordHash;
+            changed = true;
+          }
+        }
 
         if (Array.isArray(parsed.submissions)) {
           const nextSubs = parsed.submissions.filter(
@@ -281,32 +305,38 @@ function loadLocalDb(): LocalDbState {
             // Never wipe parsed users/submissions if background compaction fails
           }
         }
+        inMemoryFallbackDb = parsed;
         return parsed;
       }
     }
   } catch {
-    // Fallback to initial seed only if storage is empty or corrupted
+    // Fallback to initial seed or in-memory state if storage is empty/unavailable
+  }
+  if (inMemoryFallbackDb) {
+    return inMemoryFallbackDb;
   }
   const initial = buildInitialLocalDb();
+  inMemoryFallbackDb = initial;
   try {
     saveLocalDb(initial);
   } catch {
-    // Allow read operations even if storage write is unavailable
+    // Works completely without localStorage if browser restricts storage
   }
   return initial;
 }
 
 function saveLocalDb(state: LocalDbState): void {
+  const seedIds = new Set(getSeedLessons().map((l) => l.id));
+  const compactState: LocalDbState = {
+    ...state,
+    lessons: state.lessons.filter(
+      (l) =>
+        (l.createdBy !== 'system' && l.createdBy !== 'teacher-demo') ||
+        Boolean(seedIds.has(l.id) && l.updatedAt && l.updatedAt !== l.createdAt)
+    ),
+  };
+  inMemoryFallbackDb = compactState;
   try {
-    const seedIds = new Set(getSeedLessons().map((l) => l.id));
-    const compactState: LocalDbState = {
-      ...state,
-      lessons: state.lessons.filter(
-        (l) =>
-          (l.createdBy !== 'system' && l.createdBy !== 'teacher-demo') ||
-          Boolean(seedIds.has(l.id) && l.updatedAt && l.updatedAt !== l.createdAt)
-      ),
-    };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(compactState));
   } catch {
     throw new Error('Bộ nhớ trình duyệt đã đầy, không thể lưu thêm dữ liệu.');
@@ -938,6 +968,11 @@ export function localDeleteStudent(token: string, id: string): void {
   const db = loadLocalDb();
   db.users = db.users.filter((u) => u.id !== id);
   db.submissions = db.submissions.filter((s) => s.studentId !== id);
+  if (buildSeedStudents().some((s) => s.id === id)) {
+    const deleted = new Set(db.deletedSeedStudentIds ?? []);
+    deleted.add(id);
+    db.deletedSeedStudentIds = Array.from(deleted);
+  }
   saveLocalDb(db);
 }
 
@@ -1184,6 +1219,11 @@ export function localRemoveStudentById(id: string): void {
     if (nextUsers.length !== db.users.length) {
       db.users = nextUsers;
       db.submissions = db.submissions.filter((s) => s.studentId !== id);
+      if (buildSeedStudents().some((s) => s.id === id)) {
+        const deleted = new Set(db.deletedSeedStudentIds ?? []);
+        deleted.add(id);
+        db.deletedSeedStudentIds = Array.from(deleted);
+      }
       saveLocalDb(db);
     }
   } catch {

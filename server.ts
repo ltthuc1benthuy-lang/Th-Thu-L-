@@ -28,7 +28,7 @@ import {
 } from './server/storage.ts';
 import { generateQuestionsFromPdf } from './server/geminiPdf.ts';
 import { isSafeMediaUrl, sanitizeSvgMarkup } from './src/utils/svgSafety.ts';
-import type { ServerUserRecord } from './server/seedData.ts';
+import { buildSeedStudents, type ServerUserRecord } from './server/seedData.ts';
 
 const PORT = 3000;
 const SESSION_SECRET =
@@ -857,6 +857,11 @@ async function startServer() {
     }
     db.users.splice(idx, 1);
     db.submissions = db.submissions.filter((s) => s.studentId !== id);
+    if (buildSeedStudents().some((s) => s.id === id)) {
+      const deleted = new Set(db.deletedSeedStudentIds ?? []);
+      deleted.add(id);
+      db.deletedSeedStudentIds = Array.from(deleted);
+    }
     saveDatabase(db);
     res.json({ ok: true });
   });

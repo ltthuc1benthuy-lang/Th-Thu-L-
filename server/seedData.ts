@@ -26,8 +26,11 @@ export interface DatabaseState {
   users: ServerUserRecord[];
   pdfs: PdfDocument[];
   lessons: Lesson[];
+  deletedSeedStudentIds?: string[];
   submissions: AttemptSubmission[];
 }
+
+export { buildSeedStudents } from '../src/data/seedStudents.ts';
 
 export function buildBundledPdfs(): PdfDocument[] {
   const candidates: {

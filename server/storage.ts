@@ -13,6 +13,7 @@ import type {
 import {
   buildBundledPdfs,
   buildSeedLessons,
+  buildSeedStudents,
   type DatabaseState,
   type ServerUserRecord,
 } from './seedData.ts';
@@ -99,9 +100,10 @@ export function toPublicUser(user: ServerUserRecord): PublicUser {
 
 function buildInitialState(): DatabaseState {
   return {
-    users: [],
+    users: buildSeedStudents(),
     pdfs: buildBundledPdfs(),
     lessons: buildSeedLessons(),
+    deletedSeedStudentIds: [],
     submissions: [],
   };
 }
@@ -150,6 +152,22 @@ export function loadDatabase(): DatabaseState {
           }
           return u;
         });
+
+        if (!Array.isArray(parsed.deletedSeedStudentIds)) {
+          parsed.deletedSeedStudentIds = [];
+          changed = true;
+        }
+        const deletedSeedStudentSet = new Set(parsed.deletedSeedStudentIds);
+        for (const seedStudent of buildSeedStudents()) {
+          if (deletedSeedStudentSet.has(seedStudent.id)) continue;
+          const exists = parsed.users.some(
+            (u) => u.username.toLowerCase() === seedStudent.username.toLowerCase()
+          );
+          if (!exists) {
+            parsed.users.push(seedStudent);
+            changed = true;
+          }
+        }
 
         if (Array.isArray(parsed.submissions)) {
           const nextSubs = parsed.submissions.filter(
