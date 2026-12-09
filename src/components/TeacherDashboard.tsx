@@ -52,7 +52,13 @@ import {
   type EnrichedSubmission,
   type StudentWithStats,
 } from '../utils/api.ts';
+import {
+  getLeaderboardEntries,
+  type LeaderboardEntry,
+} from '../utils/communityStorage.ts';
+import { LeaderboardPanel } from './LeaderboardPanel.tsx';
 import { PdfViewerModal } from './PdfViewerModal.tsx';
+import { QaForumPanel } from './QaForumPanel.tsx';
 import { SubmissionReviewModal } from './SubmissionReviewModal.tsx';
 import {
   TeacherLessonEditor,
@@ -66,7 +72,13 @@ interface TeacherDashboardProps {
   onLogout: () => void;
 }
 
-type TeacherTab = 'overview' | 'students' | 'ai-pdf' | 'lessons';
+type TeacherTab =
+  | 'overview'
+  | 'students'
+  | 'ai-pdf'
+  | 'lessons'
+  | 'leaderboard'
+  | 'qa';
 
 export function TeacherDashboard({
   token,
@@ -75,6 +87,9 @@ export function TeacherDashboard({
 }: TeacherDashboardProps) {
   const [activeTab, setActiveTab] = useState<TeacherTab>('overview');
   const [adminUser, setAdminUser] = useState<PublicUser>(user);
+  const [leaderboardEntries, setLeaderboardEntries] = useState<
+    LeaderboardEntry[]
+  >(() => getLeaderboardEntries());
   const [students, setStudents] = useState<StudentWithStats[]>([]);
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [pdfs, setPdfs] = useState<PdfDocument[]>([]);
@@ -637,10 +652,15 @@ export function TeacherDashboard({
           { id: 'students', label: 'Học sinh & Lớp' },
           { id: 'ai-pdf', label: 'PDF & AI Tạo Đề' },
           { id: 'lessons', label: 'Ngân hàng Bài học' },
+          { id: 'leaderboard', label: '🏆 Bảng xếp hạng' },
+          { id: 'qa', label: '💬 Góc Hỏi - Đáp' },
         ]}
         activeNavId={activeTab}
         onSelectNav={(id) => {
           setEditingDraft(null);
+          if (id === 'leaderboard') {
+            setLeaderboardEntries(getLeaderboardEntries());
+          }
           setActiveTab(id as TeacherTab);
         }}
         onAction={onLogout}
@@ -660,38 +680,42 @@ export function TeacherDashboard({
                 {activeTab === 'students' && 'Quản lý tài khoản Học sinh & Lớp'}
                 {activeTab === 'ai-pdf' && 'Thư viện PDF & AI Tạo đề tương tự'}
                 {activeTab === 'lessons' && 'Ngân hàng Bài học & 4 Cấp độ'}
+                {activeTab === 'leaderboard' && 'Bảng xếp hạng Học sinh'}
+                {activeTab === 'qa' && 'Góc Hỏi - Đáp & Giải đáp thắc mắc'}
               </h1>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <select
-                aria-label="Lọc theo Khối lớp"
-                value={gradeFilter}
-                onChange={(e) => setGradeFilter(Number(e.target.value) as Grade | -1)}
-                className="px-3 py-2 text-sm font-medium border border-slate-200 rounded-xl bg-white text-slate-800"
-              >
-                <option value={-1}>Tất cả Khối (Mầm non – Khối 5)</option>
-                {GRADES.map((g) => (
-                  <option key={g} value={g}>
-                    {formatGradeFullLabel(g)}
-                  </option>
-                ))}
-              </select>
+            {activeTab !== 'leaderboard' && activeTab !== 'qa' && (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <select
+                  aria-label="Lọc theo Khối lớp"
+                  value={gradeFilter}
+                  onChange={(e) => setGradeFilter(Number(e.target.value) as Grade | -1)}
+                  className="px-3 py-2 text-sm font-medium border border-slate-200 rounded-xl bg-white text-slate-800"
+                >
+                  <option value={-1}>Tất cả Khối (Mầm non – Khối 5)</option>
+                  {GRADES.map((g) => (
+                    <option key={g} value={g}>
+                      {formatGradeFullLabel(g)}
+                    </option>
+                  ))}
+                </select>
 
-              <select
-                aria-label="Lọc theo Lớp"
-                value={classFilter}
-                onChange={(e) => setClassFilter(e.target.value)}
-                className="px-3 py-2 text-sm font-medium border border-slate-200 rounded-xl bg-white text-slate-800"
-              >
-                <option value="">Tất cả Lớp</option>
-                {uniqueClasses.map((cls) => (
-                  <option key={cls} value={cls}>
-                    Lớp {cls}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <select
+                  aria-label="Lọc theo Lớp"
+                  value={classFilter}
+                  onChange={(e) => setClassFilter(e.target.value)}
+                  className="px-3 py-2 text-sm font-medium border border-slate-200 rounded-xl bg-white text-slate-800"
+                >
+                  <option value="">Tất cả Lớp</option>
+                  {uniqueClasses.map((cls) => (
+                    <option key={cls} value={cls}>
+                      Lớp {cls}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
         )}
 
@@ -1403,7 +1427,7 @@ export function TeacherDashboard({
               </div>
             </div>
           </div>
-        ) : (
+        ) : activeTab === 'lessons' ? (
           /* LESSONS BANK TAB: Level -> Grade -> Topic */
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1565,6 +1589,18 @@ export function TeacherDashboard({
               </div>
             )}
           </div>
+        ) : activeTab === 'leaderboard' ? (
+          <LeaderboardPanel entries={leaderboardEntries} />
+        ) : (
+          <QaForumPanel
+            currentPlayer={{
+              fullName: adminUser.fullName,
+              grade: 1,
+            }}
+            defaultAdminMode={true}
+            adminDisplayName={`${adminUser.fullName} (Quản trị viên)`}
+            onRequestIdentity={() => {}}
+          />
         )}
       </main>
 

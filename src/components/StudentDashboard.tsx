@@ -41,7 +41,19 @@ import {
   type EnrichedSubmission,
   type TopicWorksheet,
 } from '../utils/api.ts';
+import {
+  ensurePlayerInLeaderboard,
+  getLeaderboardEntries,
+  getSavedPlayerProfile,
+  recordLeaderboardScore,
+  savePlayerProfile,
+  type LeaderboardEntry,
+  type QuickPlayerProfile,
+} from '../utils/communityStorage.ts';
+import { LeaderboardPanel } from './LeaderboardPanel.tsx';
 import { PdfViewerModal } from './PdfViewerModal.tsx';
+import { QaForumPanel } from './QaForumPanel.tsx';
+import { StudentIdentityModal } from './StudentIdentityModal.tsx';
 import { StudentWorkspace } from './StudentWorkspace.tsx';
 import { SubmissionReviewModal } from './SubmissionReviewModal.tsx';
 import { TopBar } from './TopBar.tsx';
@@ -52,20 +64,39 @@ interface StudentDashboardProps {
   initialUser: PublicUser;
   initialRecommendation: AdaptiveRecommendation | null;
   onLogout: () => void;
+  onSwitchToQuickPlayer?: (data: { fullName: string; grade: Grade }) => void;
 }
 
-type StudentTab = 'practice' | 'pdfs' | 'history';
+type StudentTab = 'practice' | 'pdfs' | 'leaderboard' | 'qa' | 'history';
 
 export function StudentDashboard({
   token,
   initialUser,
   initialRecommendation,
   onLogout,
+  onSwitchToQuickPlayer,
 }: StudentDashboardProps) {
   const [user, setUser] = useState<PublicUser>(initialUser);
   const [recommendation, setRecommendation] =
     useState<AdaptiveRecommendation | null>(initialRecommendation);
   const [activeTab, setActiveTab] = useState<StudentTab>('practice');
+
+  const [savedPlayer, setSavedPlayer] = useState<QuickPlayerProfile | null>(
+    () => getSavedPlayerProfile()
+  );
+  const [leaderboardEntries, setLeaderboardEntries] = useState<
+    LeaderboardEntry[]
+  >(() => getLeaderboardEntries());
+  const [identityModalOpen, setIdentityModalOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState<
+    | { type: 'lesson'; lesson: Lesson }
+    | { type: 'qa' }
+    | { type: 'switch' }
+    | null
+  >(null);
+  const [pendingQaCallback, setPendingQaCallback] = useState<
+    ((player: { fullName: string; grade: Grade }) => void) | null
+  >(null);
 
   // Curriculum Priority: Level (4) -> Grade (0..5) -> Topic (6) -> SubType
   const [selectedLevel, setSelectedLevel] = useState<CompetencyLevel>(
@@ -99,6 +130,15 @@ export function StudentDashboard({
   );
   const [trophyImgBroken, setTrophyImgBroken] = useState(false);
   const [preschoolImgBroken, setPreschoolImgBroken] = useState(false);
+
+  useEffect(() => {
+    setUser(initialUser);
+    if (initialUser.grade !== undefined) {
+      setSelectedGrade(initialUser.grade);
+      setWorksheetGrade(initialUser.grade);
+    }
+    setRecommendation(initialRecommendation);
+  }, [initialUser, initialRecommendation]);
 
   const handleOpenTopicWorksheet = async (
     grade: Grade,
@@ -169,6 +209,33 @@ export function StudentDashboard({
             setRecommendation(result.recommendation);
           }
           setSubmissions((prev) => [result.submission, ...prev]);
+
+          const bonus =
+            result.submission.totalCount > 0 &&
+            result.submission.correctCount === result.submission.totalCount
+              ? 20
+              : 0;
+          const earnedPoints = result.submission.score + bonus;
+          const playerGrade = (
+            result.user.grade ??
+            savedPlayer?.grade ??
+            selectedGrade
+          ) as Grade;
+          const playerName =
+            result.user.username === 'quick_player'
+              ? savedPlayer?.fullName || result.user.fullName
+              : result.user.fullName;
+          const updatedBoard = recordLeaderboardScore({
+            id:
+              result.user.username === 'quick_player'
+                ? savedPlayer?.id
+                : result.user.id,
+            fullName: playerName,
+            grade: playerGrade,
+            pointsEarned: earnedPoints,
+          });
+          setLeaderboardEntries(updatedBoard.entries);
+
           setActiveLesson(null);
           setReviewSubmission(result.submission);
         }}
@@ -218,16 +285,87 @@ export function StudentDashboard({
 
   const recommendedLevel = recommendation?.recommendedLevel ?? 1;
 
+  const needsQuickIdentity = user.username === 'quick_player' && !savedPlayer;
+  const activeCommunityProfile =
+    user.username === 'quick_player'
+      ? savedPlayer
+        ? {
+            id: savedPlayer.id,
+            fullName: savedPlayer.fullName,
+            grade: savedPlayer.grade,
+          }
+        : null
+      : {
+          id: user.id,
+          fullName: user.fullName,
+          grade: (user.grade ?? selectedGrade) as Grade,
+        };
+
+  const handleSelectTopNav = (id: string) => {
+    const nextTab = id as StudentTab;
+    if (nextTab === 'qa' && needsQuickIdentity) {
+      setPendingAction({ type: 'qa' });
+      setIdentityModalOpen(true);
+      return;
+    }
+    if (nextTab === 'leaderboard') {
+      setLeaderboardEntries(getLeaderboardEntries());
+    }
+    setActiveTab(nextTab);
+  };
+
+  const handleStartLesson = (lesson: Lesson) => {
+    if (needsQuickIdentity) {
+      setPendingAction({ type: 'lesson', lesson });
+      setIdentityModalOpen(true);
+      return;
+    }
+    setActiveLesson(lesson);
+  };
+
+  const handleOpenSwitchPlayer = () => {
+    setPendingAction({ type: 'switch' });
+    setIdentityModalOpen(true);
+  };
+
+  const handleSaveIdentity = (data: { fullName: string; grade: Grade }) => {
+    const saved = savePlayerProfile(data);
+    setSavedPlayer(saved);
+    const updatedBoard = ensurePlayerInLeaderboard(saved);
+    setLeaderboardEntries(updatedBoard);
+    setIdentityModalOpen(false);
+    onSwitchToQuickPlayer?.(saved);
+
+    if (pendingQaCallback) {
+      pendingQaCallback({ fullName: saved.fullName, grade: saved.grade });
+      setPendingQaCallback(null);
+      setPendingAction(null);
+      return;
+    }
+
+    const action = pendingAction;
+    setPendingAction(null);
+    if (action?.type === 'lesson') {
+      setActiveLesson(action.lesson);
+    } else if (action?.type === 'qa') {
+      setActiveTab('qa');
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       <TopBar
         navItems={[
           { id: 'practice', label: 'Luyện tập' },
           { id: 'pdfs', label: 'Tài liệu & Phiếu bài tập' },
+          { id: 'leaderboard', label: '🏆 Bảng xếp hạng' },
+          { id: 'qa', label: '💬 Góc Hỏi - Đáp' },
           { id: 'history', label: 'Kết quả & Danh hiệu' },
         ]}
         activeNavId={activeTab}
-        onSelectNav={(id) => setActiveTab(id as StudentTab)}
+        onSelectNav={handleSelectTopNav}
+        onSwitchPlayer={handleOpenSwitchPlayer}
+        switchPlayerLabel="Đổi người chơi"
         onAction={onLogout}
         actionLabel="Đăng xuất"
       />
@@ -583,7 +721,7 @@ export function StudentDashboard({
                           </span>
                           <button
                             type="button"
-                            onClick={() => setActiveLesson(lesson)}
+                            onClick={() => handleStartLesson(lesson)}
                             className="inline-flex items-center gap-2 px-5 py-2.5 bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
                           >
                             <Play className="w-4 h-4 fill-white" />
@@ -804,6 +942,21 @@ export function StudentDashboard({
               })()}
             </section>
           </div>
+        ) : activeTab === 'leaderboard' ? (
+          <LeaderboardPanel
+            entries={leaderboardEntries}
+            currentPlayer={activeCommunityProfile}
+            onSwitchPlayer={handleOpenSwitchPlayer}
+          />
+        ) : activeTab === 'qa' ? (
+          <QaForumPanel
+            currentPlayer={activeCommunityProfile}
+            onRequestIdentity={(cb) => {
+              setPendingQaCallback(() => cb);
+              setIdentityModalOpen(true);
+            }}
+            onSwitchPlayer={handleOpenSwitchPlayer}
+          />
         ) : (
           /* HISTORY & BADGES TAB */
           <div className="space-y-8">
@@ -937,6 +1090,30 @@ export function StudentDashboard({
                 )
             : undefined
         }
+      />
+
+      <StudentIdentityModal
+        open={identityModalOpen}
+        initialName={
+          pendingAction?.type === 'switch'
+            ? ''
+            : (savedPlayer?.fullName ??
+              (user.username === 'quick_player' ? '' : user.fullName))
+        }
+        initialGrade={
+          savedPlayer?.grade ?? ((user.grade ?? selectedGrade) as Grade)
+        }
+        title={
+          pendingAction?.type === 'switch'
+            ? 'Đổi người chơi mới'
+            : 'Chào bạn nhỏ! Nhập tên để bắt đầu nhé'
+        }
+        onClose={() => {
+          setIdentityModalOpen(false);
+          setPendingAction(null);
+          setPendingQaCallback(null);
+        }}
+        onSave={handleSaveIdentity}
       />
     </div>
   );

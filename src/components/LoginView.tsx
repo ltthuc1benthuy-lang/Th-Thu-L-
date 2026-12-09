@@ -1,5 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowRight, BookOpen, GraduationCap, ShieldCheck, UserPlus } from 'lucide-react';
+import {
+  ArrowRight,
+  BookOpen,
+  GraduationCap,
+  ShieldCheck,
+  Sparkles,
+  UserCog,
+  UserPlus,
+} from 'lucide-react';
+import { formatGradeLabel } from '../constants.ts';
+import type { Grade } from '../types.ts';
 import {
   fetchTeacherSetupStatus,
   loginWithPassword,
@@ -7,12 +17,43 @@ import {
   type AuthResponse,
   type TeacherSetupStatus,
 } from '../utils/api.ts';
+import {
+  ensurePlayerInLeaderboard,
+  getLeaderboardEntries,
+  getSavedPlayerProfile,
+  savePlayerProfile,
+  type LeaderboardEntry,
+  type QuickPlayerProfile,
+} from '../utils/communityStorage.ts';
+import { LeaderboardPanel } from './LeaderboardPanel.tsx';
+import { QaForumPanel } from './QaForumPanel.tsx';
+import { StudentIdentityModal } from './StudentIdentityModal.tsx';
+import { TopBar } from './TopBar.tsx';
 
 interface LoginViewProps {
   onAuthenticated: (auth: AuthResponse) => void;
+  onQuickStart: (profile?: QuickPlayerProfile | null) => void;
 }
 
-export function LoginView({ onAuthenticated }: LoginViewProps) {
+type PublicNavTab = 'login' | 'leaderboard' | 'qa';
+
+export function LoginView({ onAuthenticated, onQuickStart }: LoginViewProps) {
+  const [activeNav, setActiveNav] = useState<PublicNavTab>('login');
+  const [quickPlayer, setQuickPlayer] = useState<QuickPlayerProfile | null>(
+    () => getSavedPlayerProfile()
+  );
+  const [leaderboardEntries, setLeaderboardEntries] = useState<
+    LeaderboardEntry[]
+  >(() => getLeaderboardEntries());
+
+  const [identityModalOpen, setIdentityModalOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState<
+    'practice' | 'qa' | 'switch' | null
+  >(null);
+  const [pendingQaCallback, setPendingQaCallback] = useState<
+    ((player: { fullName: string; grade: Grade }) => void) | null
+  >(null);
+
   const [roleTab, setRoleTab] = useState<'student' | 'teacher'>('student');
   const [teacherMode, setTeacherMode] = useState<'login' | 'register'>('login');
   const [setupStatus, setSetupStatus] = useState<TeacherSetupStatus | null>(null);
@@ -87,21 +128,115 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
     }
   };
 
+  const handleSelectNav = (id: string) => {
+    if (id === 'practice') {
+      if (quickPlayer) {
+        onQuickStart(quickPlayer);
+      } else {
+        setPendingAction('practice');
+        setIdentityModalOpen(true);
+      }
+      return;
+    }
+    if (id === 'qa') {
+      if (quickPlayer) {
+        setActiveNav('qa');
+      } else {
+        setPendingAction('qa');
+        setIdentityModalOpen(true);
+      }
+      return;
+    }
+    if (id === 'leaderboard') {
+      setLeaderboardEntries(getLeaderboardEntries());
+      setActiveNav('leaderboard');
+      return;
+    }
+    setActiveNav('login');
+  };
+
+  const handleOpenSwitchPlayer = () => {
+    setPendingAction('switch');
+    setIdentityModalOpen(true);
+  };
+
+  const handleSaveIdentity = (data: { fullName: string; grade: Grade }) => {
+    const saved = savePlayerProfile(data);
+    setQuickPlayer(saved);
+    const updatedBoard = ensurePlayerInLeaderboard(saved);
+    setLeaderboardEntries(updatedBoard);
+    setIdentityModalOpen(false);
+
+    if (pendingQaCallback) {
+      pendingQaCallback({ fullName: saved.fullName, grade: saved.grade });
+      setPendingQaCallback(null);
+      setPendingAction(null);
+      return;
+    }
+
+    const next = pendingAction;
+    setPendingAction(null);
+    if (next === 'practice') {
+      onQuickStart(saved);
+    } else if (next === 'qa') {
+      setActiveNav('qa');
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
-      {/* Minimal clean header */}
-      <header className="bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-6 sm:px-10 h-16 flex items-center justify-between">
-          <span className="font-display text-lg font-bold tracking-tight text-slate-900">
-            Toán tư duy tiểu học
-          </span>
-          <span className="text-xs font-medium text-slate-500">
-            Mầm non &amp; Khối 1 – Khối 5 · Toán Tư Duy
-          </span>
-        </div>
-      </header>
+      <TopBar
+        navItems={[
+          { id: 'login', label: 'Đăng nhập' },
+          { id: 'practice', label: 'Vào học ngay' },
+          { id: 'leaderboard', label: '🏆 Bảng xếp hạng' },
+          { id: 'qa', label: '💬 Góc Hỏi - Đáp' },
+        ]}
+        activeNavId={activeNav}
+        onSelectNav={handleSelectNav}
+        onSwitchPlayer={quickPlayer ? handleOpenSwitchPlayer : undefined}
+        switchPlayerLabel="Đổi người chơi"
+        onAction={() => setActiveNav('login')}
+        actionLabel={activeNav === 'login' ? 'Mầm non – Khối 5' : 'Về Đăng nhập'}
+        actionIcon={activeNav === 'login' ? 'none' : 'login'}
+      />
 
-      {/* Main 2-column balanced split */}
+      {activeNav === 'leaderboard' ? (
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-8">
+          <LeaderboardPanel
+            entries={leaderboardEntries}
+            currentPlayer={
+              quickPlayer
+                ? {
+                    id: quickPlayer.id,
+                    fullName: quickPlayer.fullName,
+                    grade: quickPlayer.grade,
+                  }
+                : null
+            }
+            onSwitchPlayer={handleOpenSwitchPlayer}
+          />
+        </main>
+      ) : activeNav === 'qa' ? (
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-8">
+          <QaForumPanel
+            currentPlayer={
+              quickPlayer
+                ? {
+                    fullName: quickPlayer.fullName,
+                    grade: quickPlayer.grade,
+                  }
+                : null
+            }
+            onRequestIdentity={(cb) => {
+              setPendingQaCallback(() => cb);
+              setIdentityModalOpen(true);
+            }}
+            onSwitchPlayer={handleOpenSwitchPlayer}
+          />
+        </main>
+      ) : (
+      /* Main 2-column balanced split */
       <main className="flex-1 max-w-7xl w-full mx-auto px-6 sm:px-10 py-10 lg:py-14 flex items-center">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch w-full">
           {/* Left Hero & Cartoon Visual */}
@@ -377,11 +512,38 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
                 )}
               </div>
 
-              <div className="mt-6 pt-5 border-t border-slate-100">
+              <div className="mt-6 pt-5 border-t border-slate-100 space-y-3">
                 {roleTab === 'student' ? (
-                  <p className="text-xs text-slate-500 leading-relaxed">
-                    Tài khoản Học sinh do <strong>Giáo viên quản trị</strong> tạo và cấp mật khẩu trong trang Quản trị.
-                  </p>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectNav('practice')}
+                      className="w-full py-2.5 px-4 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Sparkles className="w-4 h-4 text-amber-600" />
+                      <span>
+                        {quickPlayer
+                          ? `Vào học nhanh: ${quickPlayer.fullName} (${formatGradeLabel(quickPlayer.grade)})`
+                          : 'Vào học nhanh (Chỉ cần nhập Tên & Lớp)'}
+                      </span>
+                    </button>
+                    {quickPlayer && (
+                      <div className="flex items-center justify-between text-xs text-slate-500">
+                        <span>Đang lưu tên bạn trên máy này</span>
+                        <button
+                          type="button"
+                          onClick={handleOpenSwitchPlayer}
+                          className="inline-flex items-center gap-1 font-semibold text-sky-700 hover:underline cursor-pointer"
+                        >
+                          <UserCog className="w-3.5 h-3.5" />
+                          <span>Đổi người chơi</span>
+                        </button>
+                      </div>
+                    )}
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      Hoặc đăng nhập bằng tài khoản do <strong>Giáo viên quản trị</strong> cấp ở phía trên.
+                    </p>
+                  </>
                 ) : (
                   <p className="text-xs text-slate-500 leading-relaxed">
                     {setupStatus?.hasMainAdmin
@@ -394,6 +556,24 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
           </div>
         </div>
       </main>
+      )}
+
+      <StudentIdentityModal
+        open={identityModalOpen}
+        initialName={pendingAction === 'switch' ? '' : (quickPlayer?.fullName ?? '')}
+        initialGrade={quickPlayer?.grade ?? 1}
+        title={
+          pendingAction === 'switch'
+            ? 'Đổi người chơi mới'
+            : 'Chào bạn nhỏ! Nhập tên để bắt đầu nhé'
+        }
+        onClose={() => {
+          setIdentityModalOpen(false);
+          setPendingAction(null);
+          setPendingQaCallback(null);
+        }}
+        onSave={handleSaveIdentity}
+      />
     </div>
   );
 }

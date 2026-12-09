@@ -22,6 +22,9 @@ import type {
   TopicWorksheet,
 } from './api.ts';
 import { isSafeMediaUrl, sanitizeSvgMarkup } from './svgSafety.ts';
+import { getSavedPlayerProfile } from './communityStorage.ts';
+
+const quickUsersMap = new Map<string, LocalUserRecord>();
 
 const STORAGE_KEY = 'toan_tu_duy_local_db_v1';
 const UPLOADED_PDF_KEY = 'toan_tu_duy_local_pdf_data_v1';
@@ -354,10 +357,70 @@ function resolveLocalUser(token: string | null): LocalUserRecord {
   const uid = token.slice(TOKEN_PREFIX.length);
   const db = loadLocalDb();
   const found = db.users.find((u) => u.id === uid);
-  if (!found) {
-    throw new Error('Không tìm thấy tài khoản trong bộ nhớ trình duyệt.');
+  if (found) return found;
+
+  if (uid.startsWith('quick-')) {
+    const cached = quickUsersMap.get(uid);
+    if (cached) return cached;
+    const saved = getSavedPlayerProfile();
+    const synth: LocalUserRecord = {
+      id: uid,
+      username: 'quick_player',
+      fullName: saved?.fullName ?? 'Bạn nhỏ mới',
+      role: 'student',
+      grade: saved?.grade ?? 1,
+      className: 'Tự do',
+      stars: 0,
+      badges: [],
+      createdAt: new Date().toISOString(),
+      passwordHash: '',
+    };
+    quickUsersMap.set(uid, synth);
+    return synth;
   }
-  return found;
+
+  throw new Error('Không tìm thấy tài khoản trong bộ nhớ trình duyệt.');
+}
+
+export function startQuickPlayerSession(profile?: {
+  id: string;
+  fullName: string;
+  grade: Grade;
+} | null): AuthResponse {
+  const db = loadLocalDb();
+  const quickId = profile ? `quick-${profile.id}` : 'quick-guest';
+  const priorSubs = db.submissions.filter((s) => s.studentId === quickId);
+  const stars = priorSubs.reduce((sum, s) => sum + (s.starsEarned ?? 0), 0);
+  const badgeSet = new Set<string>();
+  for (const s of priorSubs) {
+    badgeSet.add('first_step');
+    if (s.score === 100) badgeSet.add('perfect_score');
+    if (s.topic === 'calculations' && s.score >= 80) badgeSet.add('calculations_master');
+    if (s.topic === 'logic' && s.score >= 80) badgeSet.add('logic_explorer');
+    if (s.topic === 'geometry' && s.score >= 80) badgeSet.add('geometry_star');
+    if (s.level === 3) badgeSet.add('level3_writer');
+    if (s.level === 4 && s.score >= 80) badgeSet.add('math_champion');
+  }
+
+  const record: LocalUserRecord = {
+    id: quickId,
+    username: 'quick_player',
+    fullName: profile?.fullName?.trim() || 'Bạn nhỏ mới',
+    role: 'student',
+    grade: profile?.grade ?? 1,
+    className: 'Tự do',
+    stars,
+    badges: Array.from(badgeSet),
+    createdAt: new Date().toISOString(),
+    passwordHash: '',
+  };
+  quickUsersMap.set(quickId, record);
+
+  return {
+    token: makeLocalToken(record),
+    user: toPublicUser(record),
+    recommendation: computeLocalRecommendation(quickId, db.submissions),
+  };
 }
 
 function requireLocalTeacher(token: string | null): LocalUserRecord {
@@ -1308,7 +1371,9 @@ export function localSubmitPracticeAttempt(
 } {
   const authUser = resolveLocalUser(token);
   const db = loadLocalDb();
-  const user = db.users.find((u) => u.id === authUser.id);
+  const user =
+    db.users.find((u) => u.id === authUser.id) ??
+    (authUser.id.startsWith('quick-') ? authUser : undefined);
   const lesson = getMergedLocalLessons(db).find((l) => l.id === payload.lessonId);
   if (!user || !lesson) throw new Error('Không tìm thấy bài học để chấm điểm.');
 

@@ -4,6 +4,12 @@ import { StudentDashboard } from './components/StudentDashboard.tsx';
 import { TeacherDashboard } from './components/TeacherDashboard.tsx';
 import type { AdaptiveRecommendation, PublicUser } from './types.ts';
 import type { AuthResponse } from './utils/api.ts';
+import {
+  getSavedPlayerProfile,
+  savePlayerProfile,
+  type QuickPlayerProfile,
+} from './utils/communityStorage.ts';
+import { startQuickPlayerSession } from './utils/localFallback.ts';
 
 export default function App() {
   // Keep auth Bearer token strictly in React memory (never localStorage/sessionStorage)
@@ -18,6 +24,21 @@ export default function App() {
     setRecommendation(auth.recommendation);
   };
 
+  const handleQuickStart = (profile?: QuickPlayerProfile | null) => {
+    const resolved = profile ?? getSavedPlayerProfile();
+    const auth = startQuickPlayerSession(resolved);
+    handleAuthenticated(auth);
+  };
+
+  const handleSwitchToQuickPlayer = (data: {
+    fullName: string;
+    grade: QuickPlayerProfile['grade'];
+  }) => {
+    const saved = savePlayerProfile(data);
+    const auth = startQuickPlayerSession(saved);
+    handleAuthenticated(auth);
+  };
+
   const handleLogout = () => {
     setToken(null);
     setUser(null);
@@ -25,7 +46,12 @@ export default function App() {
   };
 
   if (!token || !user) {
-    return <LoginView onAuthenticated={handleAuthenticated} />;
+    return (
+      <LoginView
+        onAuthenticated={handleAuthenticated}
+        onQuickStart={handleQuickStart}
+      />
+    );
   }
 
   if (user.role === 'teacher') {
@@ -40,6 +66,7 @@ export default function App() {
       initialUser={user}
       initialRecommendation={recommendation}
       onLogout={handleLogout}
+      onSwitchToQuickPlayer={handleSwitchToQuickPlayer}
     />
   );
 }
